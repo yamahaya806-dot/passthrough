@@ -1,3 +1,4 @@
+
 <!doctype html>
 <html lang="ja">
 <head>
@@ -35,6 +36,19 @@ input[type=range]{width:100%;accent-color:var(--accent);margin:7px 0 0}
 .hidden{display:none!important}
 body.vr header,body.vr footer{display:none}
 body.vr #stage{height:100%;width:100%}
+#exitVr{
+  display:none;
+  position:fixed;
+  z-index:20;
+  top:calc(12px + env(safe-area-inset-top));
+  right:12px;
+  background:#176b61;
+  border:1px solid #72d6c2;
+  color:white;
+  padding:12px 16px;
+  border-radius:12px;
+}
+body.vr #exitVr{display:block}
 @media (orientation:portrait){#stage{min-height:240px}}
 </style>
 </head>
@@ -48,6 +62,9 @@ body.vr #stage{height:100%;width:100%}
   <div id="hud"><span class="pill">L / 左目</span><span class="pill" id="sensor">センサー未確認</span><span class="pill">R / 右目</span></div>
   <div id="empty">カメラを開始すると、左右に同じ映像を表示します。<br>iPhoneを横向きにしてゴーグルへ装着してください。</div>
 </main>
+
+<button id="exitVr">設定画面に戻る</button>
+
 <footer>
   <div class="actions">
     <button class="primary" id="start">カメラを開始</button>
@@ -65,78 +82,310 @@ body.vr #stage{height:100%;width:100%}
   <p class="note">カメラ利用にはHTTPSまたはlocalhostなど安全な接続が必要です。SafariでこのHTMLを開いてもカメラボタンが動かない場合は、HTTPSで公開して開いてください。映像は端末内で処理し、外部へ送信しません。</p>
 </footer>
 </div>
+
 <video id="video" playsinline muted autoplay class="hidden"></video>
+
 <script>
 (() => {
  const video=document.getElementById('video');
  const canvases=[document.getElementById('left'),document.getElementById('right')];
  const status=document.getElementById('status'),empty=document.getElementById('empty');
  const sensor=document.getElementById('sensor');
- let stream=null,raf=0,gls=[],programs=[],textures=[],motionSeen=false;
- const controls={dist:document.getElementById('dist'),zoom:document.getElementById('zoom'),center:document.getElementById('center'),bright:document.getElementById('bright')};
- const outputs={dist:document.getElementById('distOut'),zoom:document.getElementById('zoomOut'),center:document.getElementById('centerOut'),bright:document.getElementById('brightOut')};
- Object.keys(controls).forEach(k=>controls[k].addEventListener('input',()=>outputs[k].value=Number(controls[k].value).toFixed(2)));
- const vertex=`attribute vec2 p; varying vec2 uv; void main(){uv=(p+1.0)*0.5; gl_Position=vec4(p,0.,1.);}`;
- const fragment=`precision mediump float; varying vec2 uv; uniform sampler2D tex; uniform float k; uniform float zoom; uniform float center; uniform float bright; uniform float aspect; void main(){vec2 q=uv-0.5; q.x*=aspect; float r2=dot(q,q); float f=1.0+k*r2; q*=f; q.x/=aspect; q/=zoom; q.x+=center; vec2 t=q+0.5; if(t.x<0.0||t.x>1.0||t.y<0.0||t.y>1.0){gl_FragColor=vec4(0.,0.,0.,1.);}else{vec4 c=texture2D(tex,t); gl_FragColor=vec4(c.rgb*bright,1.);}}`;
+ let stream=null,raf=0,gls=[],motionSeen=false;
+
+ const controls={
+   dist:document.getElementById('dist'),
+   zoom:document.getElementById('zoom'),
+   center:document.getElementById('center'),
+   bright:document.getElementById('bright')
+ };
+
+ const outputs={
+   dist:document.getElementById('distOut'),
+   zoom:document.getElementById('zoomOut'),
+   center:document.getElementById('centerOut'),
+   bright:document.getElementById('brightOut')
+ };
+
+ Object.keys(controls).forEach(k=>{
+   controls[k].addEventListener('input',()=>{
+     outputs[k].value=Number(controls[k].value).toFixed(2);
+   });
+ });
+
+ const vertex=`
+ attribute vec2 p;
+ varying vec2 uv;
+ void main(){
+   uv=(p+1.0)*0.5;
+   gl_Position=vec4(p,0.,1.);
+ }`;
+
+ const fragment=`
+ precision mediump float;
+ varying vec2 uv;
+ uniform sampler2D tex;
+ uniform float k;
+ uniform float zoom;
+ uniform float center;
+ uniform float bright;
+ uniform float aspect;
+
+ void main(){
+   vec2 q=uv-0.5;
+   q.x*=aspect;
+   float r2=dot(q,q);
+   float f=1.0+k*r2;
+   q*=f;
+   q.x/=aspect;
+   q/=zoom;
+   q.x+=center;
+   vec2 t=q+0.5;
+
+   if(t.x<0.0||t.x>1.0||t.y<0.0||t.y>1.0){
+     gl_FragColor=vec4(0.,0.,0.,1.);
+   }else{
+     vec4 c=texture2D(tex,t);
+     gl_FragColor=vec4(c.rgb*bright,1.);
+   }
+ }`;
+
  function setup(canvas){
-   const gl=canvas.getContext('webgl',{alpha:false,antialias:false,preserveDrawingBuffer:false});
-   if(!gl) throw Error('WebGLを利用できません');
-   const compile=(type,src)=>{const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;};
-   const pr=gl.createProgram();gl.attachShader(pr,compile(gl.VERTEX_SHADER,vertex));gl.attachShader(pr,compile(gl.FRAGMENT_SHADER,fragment));gl.linkProgram(pr);
-   if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(pr));
+   const gl=canvas.getContext('webgl',{
+     alpha:false,
+     antialias:false,
+     preserveDrawingBuffer:false
+   });
+
+   if(!gl)throw Error('WebGLを利用できません');
+
+   const compile=(type,src)=>{
+     const s=gl.createShader(type);
+     gl.shaderSource(s,src);
+     gl.compileShader(s);
+     if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){
+       throw Error(gl.getShaderInfoLog(s));
+     }
+     return s;
+   };
+
+   const pr=gl.createProgram();
+   gl.attachShader(pr,compile(gl.VERTEX_SHADER,vertex));
+   gl.attachShader(pr,compile(gl.FRAGMENT_SHADER,fragment));
+   gl.linkProgram(pr);
+
+   if(!gl.getProgramParameter(pr,gl.LINK_STATUS)){
+     throw Error(gl.getProgramInfoLog(pr));
+   }
+
    gl.useProgram(pr);
-   const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
-   const loc=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
-   const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+
+   const buf=gl.createBuffer();
+   gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+   gl.bufferData(
+     gl.ARRAY_BUFFER,
+     new Float32Array([-1,-1,1,-1,-1,1,1,1]),
+     gl.STATIC_DRAW
+   );
+
+   const loc=gl.getAttribLocation(pr,'p');
+   gl.enableVertexAttribArray(loc);
+   gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+
+   const tex=gl.createTexture();
+   gl.bindTexture(gl.TEXTURE_2D,tex);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+
    return {gl,pr,tex};
  }
+
  function resize(){
-   canvases.forEach((c,i)=>{const d=Math.min(window.devicePixelRatio||1,1.5);const w=Math.max(1,Math.floor(c.clientWidth*d)),h=Math.max(1,Math.floor(c.clientHeight*d));if(c.width!==w||c.height!==h){c.width=w;c.height=h;}if(gls[i])gls[i].gl.viewport(0,0,w,h);});
+   canvases.forEach((c,i)=>{
+     const d=Math.min(window.devicePixelRatio||1,1.5);
+     const w=Math.max(1,Math.floor(c.clientWidth*d));
+     const h=Math.max(1,Math.floor(c.clientHeight*d));
+
+     if(c.width!==w||c.height!==h){
+       c.width=w;
+       c.height=h;
+     }
+
+     if(gls[i]){
+       gls[i].gl.viewport(0,0,w,h);
+     }
+   });
  }
+
  function draw(){
-   if(!stream||video.readyState<2){raf=requestAnimationFrame(draw);return;}
+   if(!stream||video.readyState<2){
+     raf=requestAnimationFrame(draw);
+     return;
+   }
+
    resize();
-   const vals={k:Number(controls.dist.value),zoom:Number(controls.zoom.value),center:Number(controls.center.value),bright:Number(controls.bright.value)};
+
+   const vals={
+     k:Number(controls.dist.value),
+     zoom:Number(controls.zoom.value),
+     center:Number(controls.center.value),
+     bright:Number(controls.bright.value)
+   };
+
    gls.forEach(({gl,pr,tex},i)=>{
-     gl.useProgram(pr);gl.bindTexture(gl.TEXTURE_2D,tex);
-     try{gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,video);}catch(e){}
-     const set=(n,v)=>gl.uniform1f(gl.getUniformLocation(pr,n),v);
-     set('k',vals.k);set('zoom',vals.zoom);set('center',vals.center*(i===0?1:-1));set('bright',vals.bright);
+     gl.useProgram(pr);
+     gl.bindTexture(gl.TEXTURE_2D,tex);
+
+     // 映像の上下反転を補正
+     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+
+     try{
+       gl.texImage2D(
+         gl.TEXTURE_2D,
+         0,
+         gl.RGB,
+         gl.RGB,
+         gl.UNSIGNED_BYTE,
+         video
+       );
+     }catch(e){}
+
+     const set=(n,v)=>{
+       gl.uniform1f(gl.getUniformLocation(pr,n),v);
+     };
+
+     set('k',vals.k);
+     set('zoom',vals.zoom);
+     set('center',vals.center*(i===0?1:-1));
+     set('bright',vals.bright);
      set('aspect',canvases[i].width/canvases[i].height);
+
      gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
    });
+
    raf=requestAnimationFrame(draw);
  }
+
  async function start(){
    try{
-     if(!navigator.mediaDevices?.getUserMedia)throw Error('カメラAPIが使えません。HTTPSで開いてください。');
-     stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}}});
-     video.srcObject=stream;await video.play();
-     gls=canvases.map(setup);empty.classList.add('hidden');
-     document.getElementById('start').disabled=true;document.getElementById('stop').disabled=false;
-     status.textContent='カメラ動作中';raf=requestAnimationFrame(draw);
-   }catch(e){status.textContent='起動できません';alert('カメラを開始できませんでした。\n'+e.message+'\n\nSafariのカメラ許可とHTTPS接続を確認してください。');}
+     if(!navigator.mediaDevices?.getUserMedia){
+       throw Error('カメラAPIが使えません。HTTPSで開いてください。');
+     }
+
+     stream=await navigator.mediaDevices.getUserMedia({
+       audio:false,
+       video:{
+         facingMode:{ideal:'environment'},
+         width:{ideal:1280},
+         height:{ideal:720},
+         frameRate:{ideal:30,max:30}
+       }
+     });
+
+     video.srcObject=stream;
+     await video.play();
+
+     gls=canvases.map(setup);
+     empty.classList.add('hidden');
+
+     document.getElementById('start').disabled=true;
+     document.getElementById('stop').disabled=false;
+
+     status.textContent='カメラ動作中';
+     raf=requestAnimationFrame(draw);
+
+   }catch(e){
+     status.textContent='起動できません';
+     alert(
+       'カメラを開始できませんでした。\n'+
+       e.message+
+       '\n\nSafariのカメラ許可とHTTPS接続を確認してください。'
+     );
+   }
  }
+
  function stop(){
-   if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;cancelAnimationFrame(raf);video.srcObject=null;
-   gls.forEach(x=>{const lose=x.gl.getExtension('WEBGL_lose_context');if(lose)lose.loseContext();});gls=[];
-   document.getElementById('start').disabled=false;document.getElementById('stop').disabled=true;
-   empty.classList.remove('hidden');status.textContent='停止中';
+   if(stream){
+     stream.getTracks().forEach(t=>t.stop());
+   }
+
+   stream=null;
+   cancelAnimationFrame(raf);
+   video.srcObject=null;
+
+   gls.forEach(x=>{
+     const lose=x.gl.getExtension('WEBGL_lose_context');
+     if(lose)lose.loseContext();
+   });
+
+   gls=[];
+
+   document.getElementById('start').disabled=false;
+   document.getElementById('stop').disabled=true;
+
+   empty.classList.remove('hidden');
+   status.textContent='停止中';
  }
+
+ function enterVr(){
+   document.body.classList.add('vr');
+   document.getElementById('vr').textContent='設定に戻る';
+   resize();
+ }
+
+ function exitVr(){
+   document.body.classList.remove('vr');
+   document.getElementById('vr').textContent='VR表示';
+   resize();
+ }
+
  document.getElementById('start').addEventListener('click',start);
  document.getElementById('stop').addEventListener('click',stop);
- document.getElementById('vr').addEventListener('click',()=>{document.body.classList.toggle('vr');document.getElementById('vr').textContent=document.body.classList.contains('vr')?'設定に戻る':'VR表示';resize();});
+
+ document.getElementById('vr').addEventListener('click',()=>{
+   if(document.body.classList.contains('vr')){
+     exitVr();
+   }else{
+     enterVr();
+   }
+ });
+
+ document.getElementById('exitVr').addEventListener('click',exitVr);
+
  document.getElementById('motion').addEventListener('click',async()=>{
    try{
-     if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
-       const p=await DeviceOrientationEvent.requestPermission();if(p!=='granted')throw Error('許可されませんでした');
+     if(
+       typeof DeviceOrientationEvent!=='undefined'&&
+       typeof DeviceOrientationEvent.requestPermission==='function'
+     ){
+       const p=await DeviceOrientationEvent.requestPermission();
+       if(p!=='granted'){
+         throw Error('許可されませんでした');
+       }
      }
-     window.addEventListener('deviceorientation',e=>{if(e.alpha!==null){motionSeen=true;sensor.textContent='姿勢センサー OK';}}, {once:false});
+
+     window.addEventListener('deviceorientation',e=>{
+       if(e.alpha!==null){
+         motionSeen=true;
+         sensor.textContent='姿勢センサー OK';
+       }
+     },{once:false});
+
      sensor.textContent='許可済み・待機中';
-   }catch(e){sensor.textContent='センサー利用不可';alert('モーションセンサーを利用できません: '+e.message);}
+
+   }catch(e){
+     sensor.textContent='センサー利用不可';
+     alert('モーションセンサーを利用できません: '+e.message);
+   }
  });
+
  window.addEventListener('resize',resize);
- window.addEventListener('orientationchange',()=>setTimeout(resize,300));
+ window.addEventListener('orientationchange',()=>{
+   setTimeout(resize,300);
+ });
+
  resize();
 })();
 </script>
