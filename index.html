@@ -21,7 +21,7 @@ h1{font-size:16px;margin:0;font-weight:700}
 .eye canvas.overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .seam{position:absolute;left:50%;top:0;bottom:0;width:1px;background:#ffffff22;z-index:3;pointer-events:none}
 #empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:28px;color:#aebccc;font-size:14px;line-height:1.7;pointer-events:none;z-index:4}
-#hud{position:absolute;left:8px;right:8px;top:8px;display:flex;justify-content:space-between;z-index:5;font-size:10px;color:#dbe7f2;text-shadow:0 1px 4px #000;pointer-events:none}
+#hud{display:none}
 .pill{background:#0009;padding:5px 8px;border-radius:20px}
 footer{padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:#0e141d;border-top:1px solid var(--line);max-height:46%;overflow:auto}
 .actions{display:flex;gap:8px;flex-wrap:wrap}
@@ -82,6 +82,7 @@ body.vr #exitVr{display:block}
  const detectButton=document.getElementById('detect');
  let stream=null,raf=0,gls=[],worker=null,detectOn=false,detectionBusy=false,detectionRequested=false;
  let detections=[],lastDetectAt=0,detectFrames=0,detectFps=0,fpsStart=0,motionHandler=null;
+ let attitude={pitch:0,roll:0,ready:false},renderFrames=0,renderFps=0,renderFpsStart=0;
  const controls={dist:document.getElementById('dist'),zoom:document.getElementById('zoom'),center:document.getElementById('center'),bright:document.getElementById('bright')};
  const outputs={dist:document.getElementById('distOut'),zoom:document.getElementById('zoomOut'),center:document.getElementById('centerOut'),bright:document.getElementById('brightOut')};
  Object.keys(controls).forEach(k=>controls[k].addEventListener('input',()=>outputs[k].value=Number(controls[k].value).toFixed(2)));
@@ -114,6 +115,7 @@ body.vr #exitVr{display:block}
  function draw(){
    if(!stream||video.readyState<2){raf=requestAnimationFrame(draw);return;}
    resize();
+   renderFrames++;const fpsNow=performance.now();if(!renderFpsStart)renderFpsStart=fpsNow;if(fpsNow-renderFpsStart>=1000){renderFps=renderFrames*1000/(fpsNow-renderFpsStart);renderFrames=0;renderFpsStart=fpsNow;}
    const vals={k:+controls.dist.value,zoom:+controls.zoom.value,center:+controls.center.value,bright:+controls.bright.value};
    gls.forEach(({gl,pr,tex},i)=>{
      gl.useProgram(pr);gl.bindTexture(gl.TEXTURE_2D,tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
@@ -134,17 +136,53 @@ body.vr #exitVr{display:block}
    const u=qx/aspect+0.5,v=qy+0.5;
    return {x:u*videoCanvases[eyeIndex].width,y:(1-v)*videoCanvases[eyeIndex].height};
  }
+ function drawAttitudeHud(ctx,w,h){
+   const scale=Math.min(w,h),cx=w/2,cy=h/2;
+   const green='#78f2c6',dim='#78f2c688';
+   ctx.save();ctx.font=`600 ${Math.max(9,scale/38)}px ui-monospace, SFMono-Regular, monospace`;
+   ctx.textBaseline='top';ctx.fillStyle=green;ctx.strokeStyle=dim;ctx.lineWidth=1;
+   const pad=Math.max(7,scale/45),line=Math.max(12,scale/27);
+   ctx.fillText('CAM '+renderFps.toFixed(0)+' FPS',pad,pad);
+   ctx.fillText('DET '+(detectOn?detectFps.toFixed(1):'--')+' FPS',pad,pad+line);
+   ctx.textAlign='right';
+   ctx.fillText('PITCH '+(attitude.ready?attitude.pitch.toFixed(1):'--')+'°',w-pad,pad);
+   ctx.fillText('ROLL  '+(attitude.ready?attitude.roll.toFixed(1):'--')+'°',w-pad,pad+line);
+   ctx.restore();
+
+   const radius=scale*.29,pxPerDegree=scale*.0042;
+   ctx.save();ctx.beginPath();ctx.arc(cx,cy,radius,0,Math.PI*2);ctx.clip();
+   ctx.translate(cx,cy+attitude.pitch*pxPerDegree);
+   ctx.rotate(-attitude.roll*Math.PI/180);
+   ctx.strokeStyle=green;ctx.fillStyle=green;ctx.lineWidth=Math.max(1.2,scale/260);
+   ctx.beginPath();ctx.moveTo(-radius*1.35,0);ctx.lineTo(-radius*.2,0);ctx.moveTo(radius*.2,0);ctx.lineTo(radius*1.35,0);ctx.stroke();
+   ctx.lineWidth=Math.max(1,scale/330);
+   for(let deg=-30;deg<=30;deg+=10){
+     if(deg===0)continue;
+     const y=-deg*pxPerDegree*2.2,len=deg%20===0?radius*.38:radius*.23;
+     ctx.beginPath();ctx.moveTo(-len,y);ctx.lineTo(-len*.35,y);ctx.moveTo(len*.35,y);ctx.lineTo(len,y);ctx.stroke();
+     ctx.font=`600 ${Math.max(8,scale/48)}px ui-monospace, monospace`;
+     ctx.textAlign='center';ctx.fillText(String(Math.abs(deg)),0,y-3);
+   }
+   ctx.restore();
+   ctx.save();ctx.strokeStyle=green;ctx.lineWidth=Math.max(2,scale/180);
+   ctx.beginPath();ctx.moveTo(cx-radius*.28,cy);ctx.lineTo(cx-radius*.09,cy+scale*.012);ctx.lineTo(cx,cy+scale*.018);ctx.lineTo(cx+radius*.09,cy+scale*.012);ctx.lineTo(cx+radius*.28,cy);ctx.stroke();
+   ctx.beginPath();ctx.moveTo(cx,cy-scale*.035);ctx.lineTo(cx,cy-scale*.012);ctx.stroke();ctx.restore();
+   ctx.save();ctx.font=`600 ${Math.max(8,scale/44)}px ui-monospace, monospace`;
+   ctx.fillStyle=attitude.ready?green:'#ffc66d';ctx.textAlign='center';ctx.textBaseline='bottom';
+   ctx.fillText((attitude.ready?'IMU OK':'IMU WAIT')+'  |  '+(detectOn?'OBJECT TRACK':'OBJECT STBY'),cx,h-Math.max(8,scale*.025));ctx.restore();
+ }
  function drawOverlays(){
    overlayCanvases.forEach((canvas,i)=>{
-     const ctx=canvas.getContext('2d');if(!ctx)return;ctx.clearRect(0,0,canvas.width,canvas.height);
+     const ctx=canvas.getContext('2d');if(!ctx)return;const w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);
+     drawAttitudeHud(ctx,w,h);
      if(!detectOn||!detections.length||!video.videoWidth)return;
-     ctx.lineWidth=Math.max(2,canvas.width/300);ctx.font=`600 ${Math.max(12,canvas.width/38)}px -apple-system, sans-serif`;
+     ctx.lineWidth=Math.max(2,w/300);ctx.font=`600 ${Math.max(12,w/38)}px -apple-system, sans-serif`;
      detections.forEach(d=>{
        const b=d.box;const pts=[[b[0],b[1]],[b[0]+b[2],b[1]],[b[0]+b[2],b[1]+b[3]],[b[0],b[1]+b[3]]].map(([x,y])=>sourceToScreen(x/video.videoWidth,y/video.videoHeight,i));
-       ctx.strokeStyle='#72f0d0';ctx.fillStyle='#72f0d0';ctx.beginPath();ctx.moveTo(pts[0].x,pts[0].y);for(let p=1;p<4;p++)ctx.lineTo(pts[p].x,pts[p].y);ctx.closePath();ctx.stroke();
-       const label=d.name;const textW=ctx.measureText(label).width;const px=Math.min(...pts.map(p=>p.x)),py=Math.max(16,Math.min(...pts.map(p=>p.y))-5);
-       ctx.fillRect(px,py-Math.max(18,canvas.width/28),textW+12,Math.max(18,canvas.width/28));
-       ctx.fillStyle='#06110e';ctx.fillText(label,px+6,py-4);
+       const isPerson=String(d.name||'').toLowerCase()==='person';const color=isPerson?'#43a5ff':'#72f0d0';
+       ctx.strokeStyle=color;ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(pts[0].x,pts[0].y);for(let p=1;p<4;p++)ctx.lineTo(pts[p].x,pts[p].y);ctx.closePath();ctx.stroke();
+       const label=String(d.name||'object').toUpperCase();const textW=ctx.measureText(label).width;const px=Math.min(...pts.map(p=>p.x)),py=Math.max(16,Math.min(...pts.map(p=>p.y))-5);
+       ctx.fillRect(px,py-Math.max(18,w/28),textW+12,Math.max(18,w/28));ctx.fillStyle='#06110e';ctx.fillText(label,px+6,py-4);
      });
    });
  }
@@ -178,6 +216,7 @@ body.vr #exitVr{display:block}
    }catch(e){status.textContent='起動できません';if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}alert('カメラを開始できませんでした。\\n'+e.message+'\\nSafariのカメラ許可とHTTPS接続を確認してください。');}
  }
  function stop(){
+   attitude={pitch:0,roll:0,ready:false};renderFrames=0;renderFps=0;renderFpsStart=0;
    if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;cancelAnimationFrame(raf);video.srcObject=null;detectOn=false;detectionRequested=false;detectionBusy=false;detections=[];drawOverlays();if(worker){worker.postMessage({type:'close'});worker.terminate();worker=null;}
    gls.forEach(x=>{const lose=x.gl.getExtension('WEBGL_lose_context');if(lose)lose.loseContext();});gls=[];
    document.getElementById('start').disabled=false;document.getElementById('stop').disabled=true;detectButton.disabled=true;detectButton.textContent='物体認識 ON';empty.classList.remove('hidden');status.textContent='停止中';detectStatus.textContent='物体認識 OFF';
@@ -201,8 +240,15 @@ body.vr #exitVr{display:block}
        const p=await DeviceOrientationEvent.requestPermission();if(p!=='granted')throw Error('許可されませんでした');
      }
      if(motionHandler)window.removeEventListener('deviceorientation',motionHandler);
-     motionHandler=e=>{if(e.alpha!==null)sensor.textContent='姿勢センサー OK';};
-     window.addEventListener('deviceorientation',motionHandler);sensor.textContent='許可済み・待機中';
+     motionHandler=e=>{
+       if(e.beta===null||e.gamma===null)return;
+       const a=((screen.orientation&&screen.orientation.angle)||window.orientation||0);
+       if(a===90){attitude.pitch=e.gamma;attitude.roll=-e.beta;}
+       else if(a===-90||a===270){attitude.pitch=-e.gamma;attitude.roll=e.beta;}
+       else{attitude.pitch=e.beta;attitude.roll=e.gamma;}
+       attitude.ready=true;sensor.textContent='姿勢センサー OK';drawOverlays();
+     };
+     window.addEventListener('deviceorientation',motionHandler);sensor.textContent='許可済み・姿勢取得中';
    }catch(e){sensor.textContent='センサー利用不可';alert('モーションセンサーを利用できません: '+e.message);}
  });
  window.addEventListener('resize',resize);window.addEventListener('orientationchange',()=>setTimeout(resize,300));resize();
