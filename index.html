@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#080b10">
+<title>Mobile VR Passthrough</title>
+<style>
+:root{color-scheme:dark;--bg:#080b10;--panel:#151c27;--line:#2a3545;--accent:#72d6c2}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:#edf3fa;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+button,input{font:inherit}
+#app{height:100%;display:flex;flex-direction:column}
+header{padding:12px 16px 8px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+h1{font-size:16px;margin:0;font-weight:700;letter-spacing:.02em}
+#status{font-size:11px;color:#aab8c8}
+#stage{position:relative;flex:1;min-height:0;background:#000;display:flex;align-items:stretch;overflow:hidden}
+.eye{position:relative;width:50%;height:100%;overflow:hidden;background:#000}
+.eye canvas{width:100%;height:100%;display:block}
+.seam{position:absolute;left:50%;top:0;bottom:0;width:1px;background:#ffffff22;z-index:2;pointer-events:none}
+#empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:28px;color:#aebccc;font-size:14px;line-height:1.7;pointer-events:none}
+#hud{position:absolute;left:8px;right:8px;top:8px;display:flex;justify-content:space-between;z-index:3;font-size:10px;color:#dbe7f2;text-shadow:0 1px 4px #000;pointer-events:none}
+.pill{background:#0009;padding:5px 8px;border-radius:20px}
+footer{padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:#0e141d;border-top:1px solid var(--line);max-height:43%;overflow:auto}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+button{border:1px solid #39485c;background:#202b39;color:#f4f7fb;padding:11px 13px;border-radius:10px;font-weight:650;font-size:13px}
+button.primary{background:#176b61;border-color:#278f80}
+button:disabled{opacity:.45}
+.settings{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+label{font-size:11px;color:#b9c6d4;display:block}
+input[type=range]{width:100%;accent-color:var(--accent);margin:7px 0 0}
+.note{font-size:11px;line-height:1.55;color:#9eacbc;margin:10px 2px 0}
+#warning{color:#ffd58a}
+.hidden{display:none!important}
+body.vr header,body.vr footer{display:none}
+body.vr #stage{height:100%;width:100%}
+@media (orientation:portrait){#stage{min-height:240px}}
+</style>
+</head>
+<body>
+<div id="app">
+<header><h1>Mobile VR Passthrough</h1><span id="status">待機中</span></header>
+<main id="stage">
+  <section class="eye"><canvas id="left"></canvas></section>
+  <section class="eye"><canvas id="right"></canvas></section>
+  <div class="seam"></div>
+  <div id="hud"><span class="pill">L / 左目</span><span class="pill" id="sensor">センサー未確認</span><span class="pill">R / 右目</span></div>
+  <div id="empty">カメラを開始すると、左右に同じ映像を表示します。<br>iPhoneを横向きにしてゴーグルへ装着してください。</div>
+</main>
+<footer>
+  <div class="actions">
+    <button class="primary" id="start">カメラを開始</button>
+    <button id="stop" disabled>停止</button>
+    <button id="vr">VR表示</button>
+    <button id="motion">モーション許可</button>
+  </div>
+  <div class="settings">
+    <label>レンズ歪み補正 <output id="distOut">0.18</output><input id="dist" type="range" min="0" max="0.45" step="0.01" value="0.18"></label>
+    <label>表示倍率 <output id="zoomOut">1.00</output><input id="zoom" type="range" min="0.75" max="1.5" step="0.01" value="1"></label>
+    <label>左右の中心調整 <output id="centerOut">0</output><input id="center" type="range" min="-0.15" max="0.15" step="0.005" value="0"></label>
+    <label>明るさ <output id="brightOut">1.00</output><input id="bright" type="range" min="0.5" max="1.8" step="0.05" value="1"></label>
+  </div>
+  <p class="note" id="warning">重要：この試作は左右同一映像の簡易パススルーです。LiDARやARKitの空間再構成、6DoF、真の立体視には対応しません。映像遅延があるため、装着したまま歩かず、着席して試してください。</p>
+  <p class="note">カメラ利用にはHTTPSまたはlocalhostなど安全な接続が必要です。SafariでこのHTMLを開いてもカメラボタンが動かない場合は、HTTPSで公開して開いてください。映像は端末内で処理し、外部へ送信しません。</p>
+</footer>
+</div>
+<video id="video" playsinline muted autoplay class="hidden"></video>
+<script>
+(() => {
+ const video=document.getElementById('video');
+ const canvases=[document.getElementById('left'),document.getElementById('right')];
+ const status=document.getElementById('status'),empty=document.getElementById('empty');
+ const sensor=document.getElementById('sensor');
+ let stream=null,raf=0,gls=[],programs=[],textures=[],motionSeen=false;
+ const controls={dist:document.getElementById('dist'),zoom:document.getElementById('zoom'),center:document.getElementById('center'),bright:document.getElementById('bright')};
+ const outputs={dist:document.getElementById('distOut'),zoom:document.getElementById('zoomOut'),center:document.getElementById('centerOut'),bright:document.getElementById('brightOut')};
+ Object.keys(controls).forEach(k=>controls[k].addEventListener('input',()=>outputs[k].value=Number(controls[k].value).toFixed(2)));
+ const vertex=`attribute vec2 p; varying vec2 uv; void main(){uv=(p+1.0)*0.5; gl_Position=vec4(p,0.,1.);}`;
+ const fragment=`precision mediump float; varying vec2 uv; uniform sampler2D tex; uniform float k; uniform float zoom; uniform float center; uniform float bright; uniform float aspect; void main(){vec2 q=uv-0.5; q.x*=aspect; float r2=dot(q,q); float f=1.0+k*r2; q*=f; q.x/=aspect; q/=zoom; q.x+=center; vec2 t=q+0.5; if(t.x<0.0||t.x>1.0||t.y<0.0||t.y>1.0){gl_FragColor=vec4(0.,0.,0.,1.);}else{vec4 c=texture2D(tex,t); gl_FragColor=vec4(c.rgb*bright,1.);}}`;
+ function setup(canvas){
+   const gl=canvas.getContext('webgl',{alpha:false,antialias:false,preserveDrawingBuffer:false});
+   if(!gl) throw Error('WebGLを利用できません');
+   const compile=(type,src)=>{const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;};
+   const pr=gl.createProgram();gl.attachShader(pr,compile(gl.VERTEX_SHADER,vertex));gl.attachShader(pr,compile(gl.FRAGMENT_SHADER,fragment));gl.linkProgram(pr);
+   if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(pr));
+   gl.useProgram(pr);
+   const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+   const loc=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+   const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+   return {gl,pr,tex};
+ }
+ function resize(){
+   canvases.forEach((c,i)=>{const d=Math.min(window.devicePixelRatio||1,1.5);const w=Math.max(1,Math.floor(c.clientWidth*d)),h=Math.max(1,Math.floor(c.clientHeight*d));if(c.width!==w||c.height!==h){c.width=w;c.height=h;}if(gls[i])gls[i].gl.viewport(0,0,w,h);});
+ }
+ function draw(){
+   if(!stream||video.readyState<2){raf=requestAnimationFrame(draw);return;}
+   resize();
+   const vals={k:Number(controls.dist.value),zoom:Number(controls.zoom.value),center:Number(controls.center.value),bright:Number(controls.bright.value)};
+   gls.forEach(({gl,pr,tex},i)=>{
+     gl.useProgram(pr);gl.bindTexture(gl.TEXTURE_2D,tex);
+     try{gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,video);}catch(e){}
+     const set=(n,v)=>gl.uniform1f(gl.getUniformLocation(pr,n),v);
+     set('k',vals.k);set('zoom',vals.zoom);set('center',vals.center*(i===0?1:-1));set('bright',vals.bright);
+     set('aspect',canvases[i].width/canvases[i].height);
+     gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+   });
+   raf=requestAnimationFrame(draw);
+ }
+ async function start(){
+   try{
+     if(!navigator.mediaDevices?.getUserMedia)throw Error('カメラAPIが使えません。HTTPSで開いてください。');
+     stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}}});
+     video.srcObject=stream;await video.play();
+     gls=canvases.map(setup);empty.classList.add('hidden');
+     document.getElementById('start').disabled=true;document.getElementById('stop').disabled=false;
+     status.textContent='カメラ動作中';raf=requestAnimationFrame(draw);
+   }catch(e){status.textContent='起動できません';alert('カメラを開始できませんでした。\n'+e.message+'\n\nSafariのカメラ許可とHTTPS接続を確認してください。');}
+ }
+ function stop(){
+   if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;cancelAnimationFrame(raf);video.srcObject=null;
+   gls.forEach(x=>{const lose=x.gl.getExtension('WEBGL_lose_context');if(lose)lose.loseContext();});gls=[];
+   document.getElementById('start').disabled=false;document.getElementById('stop').disabled=true;
+   empty.classList.remove('hidden');status.textContent='停止中';
+ }
+ document.getElementById('start').addEventListener('click',start);
+ document.getElementById('stop').addEventListener('click',stop);
+ document.getElementById('vr').addEventListener('click',()=>{document.body.classList.toggle('vr');document.getElementById('vr').textContent=document.body.classList.contains('vr')?'設定に戻る':'VR表示';resize();});
+ document.getElementById('motion').addEventListener('click',async()=>{
+   try{
+     if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
+       const p=await DeviceOrientationEvent.requestPermission();if(p!=='granted')throw Error('許可されませんでした');
+     }
+     window.addEventListener('deviceorientation',e=>{if(e.alpha!==null){motionSeen=true;sensor.textContent='姿勢センサー OK';}}, {once:false});
+     sensor.textContent='許可済み・待機中';
+   }catch(e){sensor.textContent='センサー利用不可';alert('モーションセンサーを利用できません: '+e.message);}
+ });
+ window.addEventListener('resize',resize);
+ window.addEventListener('orientationchange',()=>setTimeout(resize,300));
+ resize();
+})();
+</script>
+</body>
+</html>
