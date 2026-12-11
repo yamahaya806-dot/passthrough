@@ -250,10 +250,8 @@ body.vr #exitVr{display:block}
      motionHandler=e=>{
        if(e.beta===null||e.gamma===null)return;
        const a=((screen.orientation&&screen.orientation.angle)||window.orientation||0);
-       // Landscape-left (screen toward user, earpiece/speaker on the right):
-       // use beta for pitch (continuous through the horizon) and gamma for roll.
-       if(a===90){attitude.pitch=e.beta-90;attitude.roll=e.gamma;}
-       else if(a===-90||a===270){attitude.pitch=90-e.beta;attitude.roll=-e.gamma;}
+       if(a===90){attitude.pitch=e.gamma-90;attitude.roll=-e.beta;}
+       else if(a===-90||a===270){attitude.pitch=90-e.gamma;attitude.roll=e.beta;}
        else{attitude.pitch=e.beta-90;attitude.roll=e.gamma;}
        attitude.ready=true;sensor.textContent='姿勢センサー OK';drawOverlays();
      };
