@@ -166,7 +166,7 @@ body.vr #exitVr{display:block}
    ctx.restore();
    // Upright pitch labels, positioned along the rotated ladder.
    ctx.save();ctx.fillStyle=green;ctx.font=`600 ${Math.max(8,scale/48)}px ui-monospace, monospace`;ctx.textAlign='center';ctx.textBaseline='middle';
-   for(let deg=-30;deg<=30;deg+=10){if(deg===0)continue;const y=-deg*pxPerDegree*2.2;const angle=-attitude.roll*Math.PI/180;const yy=cy-pitchShift+y*Math.cos(angle);const xx=cx+y*Math.sin(angle);ctx.fillText(String(Math.abs(deg)),xx,yy);}
+   for(let deg=-30;deg<=30;deg+=10){if(deg===0)continue;const y=-deg*pxPerDegree*2.2;const angle=attitude.roll*Math.PI/180;const yy=cy-pitchShift+y*Math.cos(angle);const xx=cx+y*Math.sin(angle);ctx.fillText(String(Math.abs(deg)),xx,yy);}
    ctx.restore();
    ctx.save();ctx.strokeStyle=green;ctx.lineWidth=Math.max(2,scale/180);
    ctx.beginPath();ctx.moveTo(cx-radius*.28,cy);ctx.lineTo(cx-radius*.09,cy+scale*.012);ctx.lineTo(cx,cy+scale*.018);ctx.lineTo(cx+radius*.09,cy+scale*.012);ctx.lineTo(cx+radius*.28,cy);ctx.stroke();
