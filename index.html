@@ -148,7 +148,7 @@ body.vr #exitVr{display:block}
  function startDetection(){
    if(worker)return;
    detectStatus.textContent='モデル読み込み中';
-   worker=new Worker(new URL('./object-worker.js', location.href),{type:'module'});
+   worker=new Worker(new URL('./object-worker.js', location.href));
    worker.onmessage=e=>{
      const m=e.data;
      if(m.type==='ready'){detectStatus.textContent='認識準備OK';detectButton.disabled=false;detectOn=detectionRequested;detectButton.textContent=detectOn?'物体認識 OFF':'物体認識 ON';if(detectOn){lastDetectAt=0;fpsStart=performance.now();detectFrames=0;loopDetection();}}
