@@ -151,7 +151,9 @@ body.vr #exitVr{display:block}
 
    const radius=scale*.29,pxPerDegree=scale*.0042;
    ctx.save();ctx.beginPath();ctx.arc(cx,cy,radius,0,Math.PI*2);ctx.clip();
-   const pitchShift=Math.max(-radius*.55,Math.min(radius*.55,attitude.pitch*pxPerDegree));
+   // Keep the horizon displacement and pitch ladder on the same degree scale.
+   // Do not clamp at a fixed angle: let the circular viewport provide the visible limit.
+   const pitchShift=attitude.pitch*pxPerDegree;
    ctx.translate(cx,cy-pitchShift);
    ctx.rotate(-attitude.roll*Math.PI/180);
    ctx.strokeStyle=green;ctx.fillStyle=green;ctx.lineWidth=Math.max(1.2,scale/260);
@@ -159,14 +161,14 @@ body.vr #exitVr{display:block}
    ctx.lineWidth=Math.max(1,scale/330);
    for(let deg=-30;deg<=30;deg+=10){
      if(deg===0)continue;
-     const y=-deg*pxPerDegree*2.2,len=deg%20===0?radius*.38:radius*.23;
+     const y=-deg*pxPerDegree,len=deg%20===0?radius*.38:radius*.23;
      ctx.beginPath();ctx.moveTo(-len,y);ctx.lineTo(-len*.35,y);ctx.moveTo(len*.35,y);ctx.lineTo(len,y);ctx.stroke();
 
    }
    ctx.restore();
    // Keep pitch numerals upright while positioning them on the rotated ladder.
    ctx.save();ctx.fillStyle=green;ctx.font=`600 ${Math.max(8,scale/48)}px ui-monospace, monospace`;ctx.textAlign='center';ctx.textBaseline='middle';
-   for(let deg=-30;deg<=30;deg+=10){if(deg===0)continue;const y=-deg*pxPerDegree*2.2;const a=attitude.roll*Math.PI/180;const xPos=cx+y*Math.sin(a);const yPos=cy-pitchShift+y*Math.cos(a);ctx.fillText(String(Math.abs(deg)),xPos,yPos);}
+   for(let deg=-30;deg<=30;deg+=10){if(deg===0)continue;const y=-deg*pxPerDegree;const a=attitude.roll*Math.PI/180;const xPos=cx+y*Math.sin(a);const yPos=cy-pitchShift+y*Math.cos(a);ctx.fillText(String(Math.abs(deg)),xPos,yPos);}
    ctx.restore();
    ctx.save();ctx.strokeStyle=green;ctx.lineWidth=Math.max(2,scale/180);
    ctx.beginPath();ctx.moveTo(cx-radius*.28,cy);ctx.lineTo(cx-radius*.09,cy+scale*.012);ctx.lineTo(cx,cy+scale*.018);ctx.lineTo(cx+radius*.09,cy+scale*.012);ctx.lineTo(cx+radius*.28,cy);ctx.stroke();
