@@ -151,8 +151,8 @@ body.vr #exitVr{display:block}
 
    const radius=scale*.29,pxPerDegree=scale*.0042;
    ctx.save();ctx.beginPath();ctx.arc(cx,cy,radius,0,Math.PI*2);ctx.clip();
-   ctx.translate(cx,cy+attitude.pitch*pxPerDegree);
-   ctx.rotate(-attitude.roll*Math.PI/180);
+   ctx.translate(cx,cy-attitude.pitch*pxPerDegree);
+   ctx.rotate(attitude.roll*Math.PI/180);
    ctx.strokeStyle=green;ctx.fillStyle=green;ctx.lineWidth=Math.max(1.2,scale/260);
    ctx.beginPath();ctx.moveTo(-radius*1.35,0);ctx.lineTo(-radius*.2,0);ctx.moveTo(radius*.2,0);ctx.lineTo(radius*1.35,0);ctx.stroke();
    ctx.lineWidth=Math.max(1,scale/330);
@@ -243,9 +243,9 @@ body.vr #exitVr{display:block}
      motionHandler=e=>{
        if(e.beta===null||e.gamma===null)return;
        const a=((screen.orientation&&screen.orientation.angle)||window.orientation||0);
-       if(a===90){attitude.pitch=e.gamma;attitude.roll=-e.beta;}
-       else if(a===-90||a===270){attitude.pitch=-e.gamma;attitude.roll=e.beta;}
-       else{attitude.pitch=e.beta;attitude.roll=e.gamma;}
+       if(a===90){attitude.pitch=e.gamma-90;attitude.roll=-e.beta;}
+       else if(a===-90||a===270){attitude.pitch=90-e.gamma;attitude.roll=e.beta;}
+       else{attitude.pitch=e.beta-90;attitude.roll=e.gamma;}
        attitude.ready=true;sensor.textContent='姿勢センサー OK';drawOverlays();
      };
      window.addEventListener('deviceorientation',motionHandler);sensor.textContent='許可済み・姿勢取得中';
