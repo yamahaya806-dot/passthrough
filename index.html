@@ -150,9 +150,10 @@ body.vr #exitVr{display:block}
    ctx.restore();
 
    const radius=scale*.29,pxPerDegree=scale*.0042;
-   ctx.save();ctx.beginPath();ctx.arc(cx,cy,radius,0,Math.PI*2);ctx.clip();
-   ctx.translate(cx,cy-attitude.pitch*pxPerDegree);
-   ctx.rotate(attitude.roll*Math.PI/180);
+   ctx.save();ctx.beginPath();ctx.rect(0,0,w,h);ctx.clip();
+   const pitchShift=Math.max(-h*.42,Math.min(h*.42,attitude.pitch*pxPerDegree));
+   ctx.translate(cx,cy-pitchShift);
+   ctx.rotate(-attitude.roll*Math.PI/180);
    ctx.strokeStyle=green;ctx.fillStyle=green;ctx.lineWidth=Math.max(1.2,scale/260);
    ctx.beginPath();ctx.moveTo(-radius*1.35,0);ctx.lineTo(-radius*.2,0);ctx.moveTo(radius*.2,0);ctx.lineTo(radius*1.35,0);ctx.stroke();
    ctx.lineWidth=Math.max(1,scale/330);
@@ -160,9 +161,12 @@ body.vr #exitVr{display:block}
      if(deg===0)continue;
      const y=-deg*pxPerDegree*2.2,len=deg%20===0?radius*.38:radius*.23;
      ctx.beginPath();ctx.moveTo(-len,y);ctx.lineTo(-len*.35,y);ctx.moveTo(len*.35,y);ctx.lineTo(len,y);ctx.stroke();
-     ctx.font=`600 ${Math.max(8,scale/48)}px ui-monospace, monospace`;
-     ctx.textAlign='center';ctx.fillText(String(Math.abs(deg)),0,y-3);
+     // Pitch labels are drawn upright after restoring the rotating ladder transform.
    }
+   ctx.restore();
+   // Upright pitch labels, positioned along the rotated ladder.
+   ctx.save();ctx.fillStyle=green;ctx.font=`600 ${Math.max(8,scale/48)}px ui-monospace, monospace`;ctx.textAlign='center';ctx.textBaseline='middle';
+   for(let deg=-30;deg<=30;deg+=10){if(deg===0)continue;const y=-deg*pxPerDegree*2.2;const angle=-attitude.roll*Math.PI/180;const yy=cy-pitchShift+y*Math.cos(angle);const xx=cx+y*Math.sin(angle);ctx.fillText(String(Math.abs(deg)),xx,yy);}
    ctx.restore();
    ctx.save();ctx.strokeStyle=green;ctx.lineWidth=Math.max(2,scale/180);
    ctx.beginPath();ctx.moveTo(cx-radius*.28,cy);ctx.lineTo(cx-radius*.09,cy+scale*.012);ctx.lineTo(cx,cy+scale*.018);ctx.lineTo(cx+radius*.09,cy+scale*.012);ctx.lineTo(cx+radius*.28,cy);ctx.stroke();
@@ -174,7 +178,8 @@ body.vr #exitVr{display:block}
  function drawOverlays(){
    overlayCanvases.forEach((canvas,i)=>{
      const ctx=canvas.getContext('2d');if(!ctx)return;const w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);
-     drawAttitudeHud(ctx,w,h);
+     const eyeCenter=+controls.center.value*(i===0?1:-1);
+     ctx.save();ctx.translate(-eyeCenter*(+controls.zoom.value)*w,0);drawAttitudeHud(ctx,w,h);ctx.restore();
      if(!detectOn||!detections.length||!video.videoWidth)return;
      ctx.lineWidth=Math.max(2,w/300);ctx.font=`600 ${Math.max(12,w/38)}px -apple-system, sans-serif`;
      detections.forEach(d=>{
