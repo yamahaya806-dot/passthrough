@@ -88,7 +88,7 @@ body.vr .eyeExit{display:block}
  const cameraInfoResult=document.getElementById('cameraInfoResult');
  let stream=null,raf=0,gls=[],worker=null,detectOn=false,detectionBusy=false,detectionRequested=false;
  let ultraCameraId=null,mainCameraId=null,activeLens="main",cameraSwitchRequest=0,pendingLens=null;
- let handDetector=null,handScriptLoading=false,handVisible=false,handBusy=false,handLastAt=0,handPointer={x:.5,y:.5,active:false},handPinching=false,handLastAction=0;
+ let handDetector=null,handScriptLoading=false,handVisible=false,handBusy=false,handLastAt=0,handPointer={x:.5,y:.5,active:false},handPinching=false,handLastAction=0,handMenuVisible=false,handMenuConfirmCount=0;
  let detections=[],lastDetectAt=0,detectFrames=0,detectFps=0,fpsStart=0,motionHandler=null;
  let attitude={pitch:0,roll:0,ready:false},heading={degrees:null,ready:false},renderFrames=0,renderFps=0,renderFpsStart=0;
  const controls={dist:document.getElementById('dist'),zoom:document.getElementById('zoom'),center:document.getElementById('center'),bright:document.getElementById('bright')};
@@ -385,10 +385,14 @@ body.vr .eyeExit{display:block}
    const middleExtended=Math.hypot(middleTip.x-wrist.x,middleTip.y-wrist.y)>Math.hypot(middlePip.x-wrist.x,middlePip.y-wrist.y)*1.10;
    const thumbTip=landmarks[4],pinchDistance=Math.hypot(thumbTip.x-indexTip.x,thumbTip.y-indexTip.y);
    const pinching=pinchDistance<.055;
-   handPointer={x:indexTip.x,y:indexTip.y,active:(indexExtended&&!middleExtended)||pinching};
+   handPointer={x:indexTip.x,y:indexTip.y,active:true};
    const now=performance.now();
-   if(pinching&&!handPinching&&handPointer.active&&now-handLastAction>450){
-     handLastAction=now;performHandSelection(handPointer.x,handPointer.y);
+   if(pinching&&!handPinching&&now-handLastAction>450){
+     handLastAction=now;
+     if(!handMenuVisible){
+       handMenuConfirmCount++;
+       if(handMenuConfirmCount>=2){handMenuVisible=true;handMenuConfirmCount=0;}
+     }else performHandSelection(handPointer.x,handPointer.y);
    }
    handPinching=pinching;
  }
@@ -420,7 +424,7 @@ body.vr .eyeExit{display:block}
        detector.onResults(results=>{
          const hands=results.multiHandLandmarks||[];
          handVisible=hands.length>0;
-         if(handVisible)processHandGestures(hands[0]);else{handPointer.active=false;handPinching=false;}
+         if(handVisible)processHandGestures(hands[0]);else{handPointer.active=false;handPinching=false;handMenuVisible=false;handMenuConfirmCount=0;}
          drawOverlays();
        });
        await detector.initialize();
@@ -440,7 +444,7 @@ body.vr .eyeExit{display:block}
  }
  function stopHandDetection(){
    if(handDetector){try{handDetector.close();}catch(e){}}
-   handDetector=null;handBusy=false;handVisible=false;handLastAt=0;handScriptLoading=false;handPointer={x:.5,y:.5,active:false};handPinching=false;
+   handDetector=null;handBusy=false;handVisible=false;handLastAt=0;handScriptLoading=false;handPointer={x:.5,y:.5,active:false};handPinching=false;handMenuVisible=false;handMenuConfirmCount=0;
    drawOverlays();
  }
  function drawOverlays(){
@@ -450,7 +454,7 @@ body.vr .eyeExit{display:block}
      const panelShift=+controls.center.value*w*(i===0?1:-1);
      ctx.save();ctx.translate(-panelShift,0);
      drawAttitudeHud(ctx,w,h);
-     if(handVisible&&document.body.classList.contains('vr')){drawHandMenu(ctx,w,h);drawHandPointer(ctx,w,h);}
+     if(handVisible&&document.body.classList.contains('vr')){if(handMenuVisible)drawHandMenu(ctx,w,h);drawHandPointer(ctx,w,h);}
      if(detectOn&&detections.length&&video.videoWidth){
        ctx.lineWidth=Math.max(2,w/300);ctx.font=`600 ${Math.max(12,w/38)}px -apple-system, sans-serif`;
        detections.forEach(d=>{
