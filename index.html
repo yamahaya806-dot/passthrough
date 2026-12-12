@@ -207,7 +207,7 @@ body.vr .eyeExit{display:block}
  function sourceToScreen(nx,ny,eyeIndex){
    const aspect=videoCanvases[eyeIndex].width/videoCanvases[eyeIndex].height;
    const k=+controls.dist.value,zoom=renderZoom(),center=+controls.center.value*(eyeIndex===0?1:-1);
-   const sx=((nx-0.5)*zoom-center)*aspect,sy=(0.5-ny)*zoom;
+   const sx=(nx-0.5)*zoom*aspect,sy=(0.5-ny)*zoom;
    let qx=sx,qy=sy;
    for(let j=0;j<5;j++){const f=1+k*(qx*qx+qy*qy);qx=sx/f;qy=sy/f;}
    const u=qx/aspect+0.5,v=qy+0.5;
@@ -436,18 +436,22 @@ body.vr .eyeExit{display:block}
  function drawOverlays(){
    overlayCanvases.forEach((canvas,i)=>{
      const ctx=canvas.getContext('2d');if(!ctx)return;const w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);
-     const overlayShift=+controls.center.value*w*(i===0?1:-1);
-     ctx.save();ctx.translate(-overlayShift,0);drawAttitudeHud(ctx,w,h);ctx.restore();
-     if(handVisible&&document.body.classList.contains('vr')){ctx.save();ctx.translate(-overlayShift,0);drawHandMenu(ctx,w,h);drawHandPointer(ctx,w,h);ctx.restore();}
-     if(!detectOn||!detections.length||!video.videoWidth)return;
-     ctx.lineWidth=Math.max(2,w/300);ctx.font=`600 ${Math.max(12,w/38)}px -apple-system, sans-serif`;
-     detections.forEach(d=>{
-       const b=d.box;const pts=[[b[0],b[1]],[b[0]+b[2],b[1]],[b[0]+b[2],b[1]+b[3]],[b[0],b[1]+b[3]]].map(([x,y])=>sourceToScreen(x/video.videoWidth,y/video.videoHeight,i));
-       const isPerson=String(d.name||'').toLowerCase()==='person';const color=isPerson?'#43a5ff':'#72f0d0';
-       ctx.strokeStyle=color;ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(pts[0].x,pts[0].y);for(let p=1;p<4;p++)ctx.lineTo(pts[p].x,pts[p].y);ctx.closePath();ctx.stroke();
-       const label=String(d.name||'object').toUpperCase();const textW=ctx.measureText(label).width;const px=Math.min(...pts.map(p=>p.x)),py=Math.max(16,Math.min(...pts.map(p=>p.y))-5);
-       ctx.fillRect(px,py-Math.max(18,w/28),textW+12,Math.max(18,w/28));ctx.fillStyle='#06110e';ctx.fillText(label,px+6,py-4);
-     });
+     // 液晶パネルを動かすイメージで、映像と全UIを同じ量だけ平行移動する。
+     const panelShift=+controls.center.value*w*(i===0?1:-1);
+     ctx.save();ctx.translate(-panelShift,0);
+     drawAttitudeHud(ctx,w,h);
+     if(handVisible&&document.body.classList.contains('vr')){drawHandMenu(ctx,w,h);drawHandPointer(ctx,w,h);}
+     if(detectOn&&detections.length&&video.videoWidth){
+       ctx.lineWidth=Math.max(2,w/300);ctx.font=`600 ${Math.max(12,w/38)}px -apple-system, sans-serif`;
+       detections.forEach(d=>{
+         const b=d.box;const pts=[[b[0],b[1]],[b[0]+b[2],b[1]],[b[0]+b[2],b[1]+b[3]],[b[0],b[1]+b[3]]].map(([x,y])=>sourceToScreen(x/video.videoWidth,y/video.videoHeight,i));
+         const isPerson=String(d.name||'').toLowerCase()==='person';const color=isPerson?'#43a5ff':'#72f0d0';
+         ctx.strokeStyle=color;ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(pts[0].x,pts[0].y);for(let p=1;p<4;p++)ctx.lineTo(pts[p].x,pts[p].y);ctx.closePath();ctx.stroke();
+         const label=String(d.name||'object').toUpperCase();const textW=ctx.measureText(label).width;const px=Math.min(...pts.map(p=>p.x)),py=Math.max(16,Math.min(...pts.map(p=>p.y))-5);
+         ctx.fillRect(px,py-Math.max(18,w/28),textW+12,Math.max(18,w/28));ctx.fillStyle='#06110e';ctx.fillText(label,px+6,py-4);
+       });
+     }
+     ctx.restore();
    });
  }
  function startDetection(){
