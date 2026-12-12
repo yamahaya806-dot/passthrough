@@ -138,15 +138,15 @@ body.vr .eyeExit{display:block}
  function drawAttitudeHud(ctx,w,h){
    const scale=Math.min(w,h),cx=w/2,cy=h/2;
    const green='#78f2c6';
-   const radius=scale*.35,pxPerDegree=scale*.0032;
+   const radius=scale*.35,pxPerDegree=scale*.0052;
    const pad=Math.max(7,scale/45),font=Math.max(8,scale/48);
    const pitch=attitude.ready?attitude.pitch:0;
    // A pitch ladder is symmetric every 180 degrees. Folding only the drawing
    // angle keeps the tape upright when the sensor roll crosses +/-180 degrees.
    const rollForHud=((attitude.roll+90)%180+180)%180-90;
    const a=rollForHud*Math.PI/180;
-   const halfView=scale*.40;
-   const visibleDegrees=halfView/pxPerDegree;
+   const visibleDegrees=45;
+   const halfView=visibleDegrees*pxPerDegree;
 
    // Telemetry remains close to the aircraft reference marker.
    ctx.save();ctx.font=`600 ${font}px ui-monospace, monospace`;
@@ -173,9 +173,10 @@ body.vr .eyeExit{display:block}
      const y=-(deg-pitch)*pxPerDegree;
      const major=deg%10===0,heavy=deg%30===0;
      const len=heavy?radius*.34:(major?radius*.25:radius*.13);
+     const centerGap=heavy?radius*.72:(major?radius*.62:radius*.48);
      ctx.beginPath();
-     ctx.moveTo(-len,y);ctx.lineTo(-len*.28,y);
-     ctx.moveTo(len*.28,y);ctx.lineTo(len,y);
+     ctx.moveTo(-len,y);ctx.lineTo(-centerGap,y);
+     ctx.moveTo(centerGap,y);ctx.lineTo(len,y);
      ctx.stroke();
    }
    // Fixed aircraft reference line.
