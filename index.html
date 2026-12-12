@@ -299,9 +299,9 @@ body.vr .eyeExit{display:block}
    ];
  }
  function drawHandMenu(ctx,w,h){
-   const panelW=Math.min(w*.92,360),panelH=Math.min(h*.30,190),x=(w-panelW)/2,y=(h-panelH)/2;
-   const gap=7,cellW=(panelW-gap*3)/2,cellH=(panelH-gap*3)/2;
-   ctx.save();ctx.fillStyle='rgba(5,12,18,.58)';ctx.strokeStyle='rgba(120,242,198,.8)';ctx.lineWidth=1.5;
+   const panelW=Math.min(w*.96,600),panelH=Math.min(h*.62,360),x=(w-panelW)/2,y=(h-panelH)/2;
+   const gap=Math.max(10,w*.018),cellW=(panelW-gap*3)/2,cellH=(panelH-gap*3)/2;
+   ctx.save();ctx.fillStyle='rgba(5,12,18,.58)';ctx.strokeStyle='rgba(120,242,198,.8)';ctx.lineWidth=Math.max(2,w/180);
    ctx.beginPath();ctx.roundRect(x,y,panelW,panelH,12);ctx.fill();ctx.stroke();
    ctx.textAlign='center';ctx.textBaseline='middle';
    handMenuItems().forEach((item,index)=>{
@@ -310,9 +310,9 @@ body.vr .eyeExit{display:block}
      ctx.fillStyle=hover?'rgba(120,242,198,.36)':'rgba(255,255,255,.07)';
      ctx.strokeStyle=hover?'#78f2c6':'rgba(180,205,220,.35)';
      ctx.beginPath();ctx.roundRect(bx,by,cellW,cellH,8);ctx.fill();ctx.stroke();
-     ctx.fillStyle=hover?'#baffed':'#78f2c6';ctx.font='600 '+Math.max(10,w/42)+'px -apple-system,sans-serif';
+     ctx.fillStyle=hover?'#baffed':'#78f2c6';ctx.font='600 '+Math.max(15,w/28)+'px -apple-system,sans-serif';
      ctx.fillText(item.label,bx+cellW/2,by+cellH*.40);
-     ctx.fillStyle='#edf3fa';ctx.font=Math.max(9,w/52)+'px -apple-system,sans-serif';
+     ctx.fillStyle='#edf3fa';ctx.font=Math.max(13,w/36)+'px -apple-system,sans-serif';
      ctx.fillText(item.sub,bx+cellW/2,by+cellH*.73);
    });
    ctx.restore();
@@ -327,14 +327,14 @@ body.vr .eyeExit{display:block}
  }
  function performHandSelection(nx,ny){
    const w=overlayCanvases[0].width,h=overlayCanvases[0].height;
-   const panelW=Math.min(w*.92,360),panelH=Math.min(h*.30,190),x=(w-panelW)/2,y=(h-panelH)/2;
-   const gap=7,cellW=(panelW-gap*3)/2,cellH=(panelH-gap*3)/2;
+   const panelW=Math.min(w*.96,600),panelH=Math.min(h*.62,360),x=(w-panelW)/2,y=(h-panelH)/2;
+   const gap=Math.max(10,w*.018),cellW=(panelW-gap*3)/2,cellH=(panelH-gap*3)/2;
    const eyeCenter=+controls.center.value;
-   const px=nx*w,py=ny*h;
+   const px=nx*w-eyeCenter*renderZoom()*w,py=ny*h;
    if(px<x+gap||px>x+panelW-gap||py<y+gap||py>y+panelH-gap)return;
    const col=px<x+gap+cellW?0:1,row=py<y+gap+cellH?0:1,index=row*2+col;
-   if(index===0){controls.zoom.value=String(Math.min(10,+controls.zoom.value+.1));outputs.zoom.value=(+controls.zoom.value).toFixed(2);}
-   else if(index===1){controls.zoom.value=String(Math.max(.5,+controls.zoom.value-.1));outputs.zoom.value=(+controls.zoom.value).toFixed(2);}
+   if(index===0){controls.zoom.value=String(Math.min(10,+controls.zoom.value+.1));controls.zoom.dispatchEvent(new Event('input',{bubbles:true}));}
+   else if(index===1){controls.zoom.value=String(Math.max(.5,+controls.zoom.value-.1));controls.zoom.dispatchEvent(new Event('input',{bubbles:true}));}
    else if(index===2){detectButton.click();}
    else if(index===3){analysisMode.value=String((Number(analysisMode.value)+1)%3);edgeThresholdWrap.classList.toggle('hidden',analysisMode.value!=='2');}
    drawOverlays();
