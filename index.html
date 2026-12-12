@@ -148,7 +148,7 @@ body.vr .eyeExit{display:block}
  const fragment=`precision mediump float; varying vec2 uv; uniform sampler2D tex; uniform float k; uniform float zoom; uniform float center; uniform float bright; uniform float aspect; uniform float analysisMode; uniform float edgeThreshold; uniform vec2 texelSize;
  float luminance(vec2 p){return dot(texture2D(tex,clamp(p,vec2(0.0),vec2(1.0))).rgb,vec3(0.299,0.587,0.114));}
  void main(){
-   vec2 q=uv-0.5;q.x*=aspect;float r2=dot(q,q);q*=1.0+k*r2;q.x/=aspect;q/=zoom;q.x+=center;vec2 t=q+0.5;
+   vec2 q=uv-0.5;q.x*=aspect;float r2=dot(q,q);q*=1.0+k*r2;q.x/=aspect;q.x+=center;q/=zoom;vec2 t=q+0.5;
    if(t.x<0.0||t.x>1.0||t.y<0.0||t.y>1.0){gl_FragColor=vec4(0.,0.,0.,1.);}
    else{
      vec3 rgb=texture2D(tex,t).rgb;
