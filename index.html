@@ -98,15 +98,15 @@ body.vr .eyeExit{display:block}
  async function switchLensForZoom(){
    if(!stream)return;
    const wantUltra=Number(controls.zoom.value)<1,target=wantUltra?'ultra':'main';
+   const request=++cameraSwitchRequest;
    if(target===activeLens)return;
    const deviceId=wantUltra?ultraCameraId:mainCameraId;
    if(!deviceId){cameraInfoResult.textContent=wantUltra?'超広角カメラが見つかりません。現在のカメラを維持します。':'広角カメラのIDを取得できません。現在のカメラを維持します。';return;}
-   const request=++cameraSwitchRequest;
    try{
      const next=await navigator.mediaDevices.getUserMedia({audio:false,video:{deviceId:{exact:deviceId},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}}});
      if(request!==cameraSwitchRequest){next.getTracks().forEach(t=>t.stop());return;}
      const previous=stream;video.srcObject=next;await video.play();
-     if(request!==cameraSwitchRequest){next.getTracks().forEach(t=>t.stop());return;}
+     if(request!==cameraSwitchRequest){video.srcObject=previous;next.getTracks().forEach(t=>t.stop());return;}
      stream=next;activeLens=target;previous?.getTracks().forEach(t=>t.stop());
      cameraInfoResult.textContent=target==='ultra'?'現在使用中：背面超広角カメラ（0.5×～0.9×）':'現在使用中：背面広角カメラ（1×以上）';positionEyeExitButtons();
    }catch(e){cameraInfoResult.textContent='レンズ切り替えに失敗：'+e.message;}
