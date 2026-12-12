@@ -109,6 +109,7 @@ body.vr .eyeExit{display:block}
  let attitude={pitch:0,roll:0,ready:false},heading={degrees:null,ready:false},renderFrames=0,renderFps=0,renderFpsStart=0;
  let navMap=null,navMapLoading=false,navWatchId=null,navPosition=null,navDestination=null,navDestMarker=null,navCurrentMarker=null,navActive=false,navAutoCentered=false;
  let navRouteLayer=null,navRouteCoordinates=[],navRouteSteps=[],navRouteDistance=0,navRouteDuration=0,navCurrentStep=0,navRouteLoading=false,navRouteError='';
+ let navRouteBearing=null;
  const controls={dist:document.getElementById('dist'),zoom:document.getElementById('zoom'),center:document.getElementById('center'),bright:document.getElementById('bright')};
  const outputs={dist:document.getElementById('distOut'),zoom:document.getElementById('zoomOut'),center:document.getElementById('centerOut'),bright:document.getElementById('brightOut')};
  const zoomSteps=[0.5,0.75,1,1.5,2,2.5,3,4,5,6,7,8,9,10];
@@ -235,40 +236,77 @@ body.vr .eyeExit{display:block}
    const u=qx/aspect+0.5,v=qy+0.5;
    return {x:u*videoCanvases[eyeIndex].width,y:(1-v)*videoCanvases[eyeIndex].height};
  }
+ function drawNavArrow(ctx,x,y,angle,size,color){
+   ctx.save();ctx.translate(x,y);ctx.rotate(angle);
+   ctx.fillStyle=color;ctx.strokeStyle=color;ctx.lineWidth=Math.max(2,size*.09);ctx.lineJoin='round';
+   ctx.beginPath();ctx.moveTo(0,-size);ctx.lineTo(size*.62,size*.55);ctx.lineTo(0,size*.22);ctx.lineTo(-size*.62,size*.55);ctx.closePath();ctx.fill();
+   ctx.restore();
+ }
+ function relativeBearing(target){
+   if(target===null||target===undefined||!heading.ready)return null;
+   return ((target-heading.degrees+540)%360)-180;
+ }
  function drawNavigationHud(ctx,w,h){
    if(!navActive||!navDestination)return;
    const scale=Math.min(w,h),cx=w/2,cy=h*.53;
-   const distance=navPosition?distanceBetween(navPosition.lat,navPosition.lng,navDestination.lat,navDestination.lng):null;
-   const bearing=navPosition?bearingBetween(navPosition.lat,navPosition.lng,navDestination.lat,navDestination.lng):null;
+   const destinationBearing=navPosition?bearingBetween(navPosition.lat,navPosition.lng,navDestination.lat,navDestination.lng):null;
+   const step=navRouteSteps.length?navRouteSteps[Math.min(navCurrentStep,navRouteSteps.length-1)]:null;
+   const actionBearing=step&&Number.isFinite(step.bearingAfter)?step.bearingAfter:(step&&step.location&&navPosition?bearingBetween(navPosition.lat,navPosition.lng,step.location[1],step.location[0]):null);
+   const walkBearing=navRouteBearing;
+   const destinationDistance=navPosition?distanceBetween(navPosition.lat,navPosition.lng,navDestination.lat,navDestination.lng):null;
+   const actionDistance=step&&navPosition?distanceBetween(navPosition.lat,navPosition.lng,step.location[1],step.location[0]):null;
+   const font=Math.max(10,scale/43),arrowSize=scale*.045;
+   const top=cy-scale*.23,sideY=cy-scale*.02;
    ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';
    ctx.fillStyle='#ffe08a';ctx.strokeStyle='#ffe08a';ctx.lineWidth=Math.max(2,scale/180);
-   if(navRouteSteps.length){
-     const step=navRouteSteps[Math.min(navCurrentStep,navRouteSteps.length-1)];
-     const turnDistance=navPosition?distanceBetween(navPosition.lat,navPosition.lng,step.location[1],step.location[0]):null;
-     ctx.font=`700 ${Math.max(13,scale/27)}px -apple-system,sans-serif`;
-     ctx.fillText(step.instruction,cx,cy+scale*.23);
-     ctx.font=`600 ${Math.max(11,scale/36)}px ui-monospace,monospace`;
-     ctx.fillText(turnDistance===null?'次の案内 --':turnDistance<1000?`次の案内まで ${Math.round(turnDistance)} m`:`次の案内まで ${(turnDistance/1000).toFixed(1)} km`,cx,cy+scale*.28);
-     ctx.font=`500 ${Math.max(10,scale/43)}px -apple-system,sans-serif`;
-     ctx.fillText(`徒歩ルート ${(navRouteDistance/1000).toFixed(2)} km`,cx,cy+scale*.34);
-     ctx.restore();return;
-   }
-   if(bearing!==null&&heading.ready){
-     const relative=((bearing-heading.degrees+540)%360)-180;
-     const angle=relative*Math.PI/180;
-     const radius=scale*.31;
-     const x=cx+Math.sin(angle)*radius,y=cy-Math.cos(angle)*radius;
-     ctx.translate(x,y);ctx.rotate(angle);
-     ctx.beginPath();ctx.moveTo(0,-scale*.045);ctx.lineTo(scale*.035,scale*.025);ctx.lineTo(0,scale*.012);ctx.lineTo(-scale*.035,scale*.025);ctx.closePath();ctx.fill();
-     ctx.rotate(-angle);ctx.font=`600 ${Math.max(11,scale/34)}px -apple-system,sans-serif`;
-     ctx.fillText('DESTINATION',0,scale*.065);
+   // Final destination bearing
+   const destRel=relativeBearing(destinationBearing);
+   if(destRel!==null)drawNavArrow(ctx,cx,top, destRel*Math.PI/180,arrowSize,'#ffe08a');
+   ctx.fillStyle='#ffe08a';ctx.font=`600 ${font}px -apple-system,sans-serif`;
+   ctx.fillText('目的地 '+(destinationBearing===null?'--':Math.round(destinationBearing)+'°'),cx,top+scale*.075);
+   if(destinationDistance!==null){ctx.font=`500 ${font*.9}px ui-monospace,monospace`;ctx.fillText(destinationDistance<1000?`残り ${Math.round(destinationDistance)} m`:`残り ${(destinationDistance/1000).toFixed(2)} km`,cx,top+scale*.11);}
+   // Direction along the selected walking route
+   const walkRel=relativeBearing(walkBearing),leftX=cx-scale*.22,rightX=cx+scale*.22;
+   if(walkRel!==null)drawNavArrow(ctx,leftX,sideY,walkRel*Math.PI/180,arrowSize*.82,'#78f2c6');
+   ctx.fillStyle='#78f2c6';ctx.font=`600 ${font*.92}px -apple-system,sans-serif`;
+   ctx.fillText('歩く方向',leftX,sideY+scale*.075);
+   ctx.font=`500 ${font*.85}px ui-monospace,monospace`;
+   ctx.fillText(walkBearing===null?'--':Math.round(walkBearing)+'°',leftX,sideY+scale*.105);
+   // Next maneuver / action direction
+   const actionRel=relativeBearing(actionBearing);
+   if(actionRel!==null)drawNavArrow(ctx,rightX,sideY,actionRel*Math.PI/180,arrowSize*.82,'#69b7ff');
+   ctx.fillStyle='#69b7ff';ctx.font=`600 ${font*.92}px -apple-system,sans-serif`;
+   ctx.fillText('次の進行方位',rightX,sideY+scale*.075);
+   ctx.font=`500 ${font*.85}px ui-monospace,monospace`;
+   ctx.fillText(actionBearing===null?'--':Math.round(actionBearing)+'°',rightX,sideY+scale*.105);
+   // Turn instruction arrow
+   const instruction=step?step.instruction:'ルート案内';
+   const mod=step?step.modifier:'';
+   const turnY=cy+scale*.20,turnX=cx;
+   ctx.save();ctx.translate(turnX,turnY);
+   ctx.strokeStyle='#ff9f68';ctx.fillStyle='#ff9f68';ctx.lineWidth=Math.max(3,scale*.012);ctx.lineCap='round';ctx.lineJoin='round';
+   const shaft=scale*.055,head=scale*.025;
+   if(mod==='left'||mod==='slight left'||mod==='sharp left'){
+     ctx.beginPath();ctx.moveTo(shaft*.65,shaft);ctx.lineTo(shaft*.65,-shaft*.15);ctx.quadraticCurveTo(shaft*.65,-shaft*.65,-shaft*.35,-shaft*.65);ctx.stroke();
+     ctx.beginPath();ctx.moveTo(-shaft*.35-head,-shaft*.65);ctx.lineTo(-shaft*.35,-shaft*.65-head);ctx.lineTo(-shaft*.35+head,-shaft*.65);ctx.stroke();
+   }else if(mod==='right'||mod==='slight right'||mod==='sharp right'){
+     ctx.beginPath();ctx.moveTo(-shaft*.65,shaft);ctx.lineTo(-shaft*.65,-shaft*.15);ctx.quadraticCurveTo(-shaft*.65,-shaft*.65,shaft*.35,-shaft*.65);ctx.stroke();
+     ctx.beginPath();ctx.moveTo(shaft*.35-head,-shaft*.65);ctx.lineTo(shaft*.35,-shaft*.65-head);ctx.lineTo(shaft*.35+head,-shaft*.65);ctx.stroke();
+   }else if(mod==='uturn'){
+     ctx.beginPath();ctx.moveTo(shaft*.5,shaft);ctx.lineTo(shaft*.5,-shaft*.25);ctx.quadraticCurveTo(shaft*.5,-shaft,-shaft*.5,-shaft*.25);ctx.lineTo(-shaft*.5,shaft*.1);ctx.stroke();
+     ctx.beginPath();ctx.moveTo(-shaft*.5-head,shaft*.1);ctx.lineTo(-shaft*.5,shaft*.1+head);ctx.lineTo(-shaft*.5+head,shaft*.1);ctx.stroke();
    }else{
-     ctx.font=`600 ${Math.max(11,scale/34)}px -apple-system,sans-serif`;
-     ctx.fillText(heading.ready?'GPS位置取得中':'方位センサー待機中',cx,cy-scale*.25);
+     ctx.beginPath();ctx.moveTo(0,shaft);ctx.lineTo(0,-shaft);ctx.stroke();
+     ctx.beginPath();ctx.moveTo(-head,-shaft+head);ctx.lineTo(0,-shaft);ctx.lineTo(head,-shaft+head);ctx.stroke();
    }
-   ctx.font=`600 ${Math.max(12,scale/32)}px ui-monospace,monospace`;
-   ctx.fillText(distance===null?'距離 --':distance<1000?`目的地 ${Math.round(distance)} m`:`目的地 ${(distance/1000).toFixed(2)} km`,cx,cy+scale*.30);
-   if(bearing!==null)ctx.font=`500 ${Math.max(10,scale/42)}px ui-monospace,monospace`,ctx.fillText(`方位 ${Math.round(bearing)}°`,cx,cy+scale*.34);
+   ctx.restore();
+   ctx.fillStyle='#ff9f68';ctx.font=`700 ${Math.max(12,scale/31)}px -apple-system,sans-serif`;
+   ctx.fillText(instruction, cx,turnY+scale*.09);
+   ctx.font=`500 ${font*.9}px ui-monospace,monospace`;
+   ctx.fillText(actionDistance===null?'次の案内まで --':actionDistance<1000?`次の案内まで ${Math.round(actionDistance)} m`:`次の案内まで ${(actionDistance/1000).toFixed(1)} km`,cx,turnY+scale*.13);
+   ctx.fillStyle='#ffe08a';ctx.font=`500 ${font*.85}px ui-monospace,monospace`;
+   ctx.fillText(`徒歩ルート ${(navRouteDistance/1000).toFixed(2)} km`,cx,cy+scale*.36);
+   if(!heading.ready){ctx.fillStyle='#fff';ctx.fillText('方位センサー待機中',cx,cy-scale*.34);}
    ctx.restore();
  }
  function distanceBetween(lat1,lon1,lat2,lon2){
@@ -292,7 +330,7 @@ body.vr .eyeExit{display:block}
    navDestination={lat:latlng.lat,lng:latlng.lng};
    if(navMap){if(navDestMarker)navDestMarker.setLatLng(latlng);else navDestMarker=L.marker(latlng).addTo(navMap);navDestMarker.bindPopup('目的地').openPopup();}
    if(navRouteLayer&&navMap){navMap.removeLayer(navRouteLayer);navRouteLayer=null;}
-   navRouteCoordinates=[];navRouteSteps=[];navRouteDistance=0;navCurrentStep=0;navActive=false;
+   navRouteCoordinates=[];navRouteSteps=[];navRouteDistance=0;navCurrentStep=0;navRouteBearing=null;navActive=false;
    updateNavStatus();drawOverlays();
  }
  let navLocationPending=false;
@@ -362,15 +400,25 @@ body.vr .eyeExit{display:block}
    const bounds=navRouteLayer.getBounds();if(bounds.isValid())navMap.fitBounds(bounds,{padding:[24,24]});
  }
  function updateNavRouteProgress(){
-   if(!navPosition||!navRouteSteps.length)return;
-   let best=Infinity,bestIndex=navCurrentStep;
-   for(let i=navCurrentStep;i<navRouteSteps.length;i++){
-     const loc=navRouteSteps[i].location;
-     const d=distanceBetween(navPosition.lat,navPosition.lng,loc[1],loc[0]);
+   if(!navPosition||!navRouteCoordinates.length)return;
+   let best=Infinity,bestIndex=0;
+   const coords=navRouteCoordinates;
+   for(let i=0;i<coords.length-1;i++){
+     const d=distanceBetween(navPosition.lat,navPosition.lng,coords[i][1],coords[i][0]);
      if(d<best){best=d;bestIndex=i;}
-     if(i>bestIndex+2)break;
    }
-   navCurrentStep=Math.min(bestIndex,navRouteSteps.length-1);
+   const next=coords[Math.min(bestIndex+1,coords.length-1)];
+   navRouteBearing=next?bearingBetween(navPosition.lat,navPosition.lng,next[1],next[0]):null;
+   if(navRouteSteps.length){
+     let stepBest=Infinity,stepIndex=navCurrentStep;
+     for(let i=navCurrentStep;i<navRouteSteps.length;i++){
+       const loc=navRouteSteps[i].location;
+       const d=distanceBetween(navPosition.lat,navPosition.lng,loc[1],loc[0]);
+       if(d<stepBest){stepBest=d;stepIndex=i;}
+       if(i>stepIndex+3)break;
+     }
+     navCurrentStep=Math.min(stepIndex,navRouteSteps.length-1);
+   }
  }
  async function calculateWalkingRoute(){
    if(!navPosition||!navDestination){document.getElementById('navPickerStatus').textContent='現在地と目的地の両方が必要です。';return false;}
@@ -387,7 +435,7 @@ body.vr .eyeExit{display:block}
      const route=data.routes[0];
      navRouteCoordinates=route.geometry.coordinates;
      navRouteDistance=route.distance||0;navRouteDuration=route.duration||0;
-     navRouteSteps=(route.legs||[]).flatMap(leg=>leg.steps||[]).map(step=>({location:step.maneuver?.location||step.geometry?.coordinates?.[0],instruction:routeInstruction(step)})).filter(step=>Array.isArray(step.location));
+     navRouteSteps=(route.legs||[]).flatMap(leg=>leg.steps||[]).map(step=>({location:step.maneuver?.location||step.geometry?.coordinates?.[0],instruction:routeInstruction(step),modifier:step.maneuver?.modifier||'',bearingBefore:Number.isFinite(step.maneuver?.bearing_before)?step.maneuver.bearing_before:null,bearingAfter:Number.isFinite(step.maneuver?.bearing_after)?step.maneuver.bearing_after:null})).filter(step=>Array.isArray(step.location));
      navCurrentStep=0;
      if(navRouteSteps.length&&navRouteSteps[navRouteSteps.length-1].instruction!=='目的地に到着です')navRouteSteps.push({location:[navDestination.lng,navDestination.lat],instruction:'目的地に到着です'});
      if(navMap)drawNavRouteOnMap();
