@@ -64,7 +64,7 @@ body.vr .eyeExit{display:block}
   <p class="note" id="cameraInfoResult" aria-live="polite">カメラ情報は、カメラを開始してから確認できます。</p>
   <div class="settings">
     <label>レンズ歪み補正 <output id="distOut">0.18</output><input id="dist" type="range" min="0" max="0.45" step="0.01" value="0.18"></label>
-    <label>表示倍率 <output id="zoomOut">1.00</output><input id="zoom" type="range" min="0.5" max="10" step="0.01" value="1"></label>
+    <label>表示倍率 <output id="zoomOut">1.00</output><input id="zoom" type="range" min="0" max="13" step="1" value="2"></label>
     <label>左右の中心調整 <output id="centerOut">0</output><input id="center" type="range" min="-0.15" max="0.15" step="0.005" value="0"></label>
     <label>明るさ <output id="brightOut">1.00</output><input id="bright" type="range" min="0.5" max="1.8" step="0.05" value="1"></label>
     <label>認識FPS上限 <output id="detectFpsOut">5</output> FPS<input id="detectFpsLimit" type="range" min="2" max="10" step="1" value="5"></label>
@@ -93,11 +93,15 @@ body.vr .eyeExit{display:block}
  let attitude={pitch:0,roll:0,ready:false},heading={degrees:null,ready:false},renderFrames=0,renderFps=0,renderFpsStart=0;
  const controls={dist:document.getElementById('dist'),zoom:document.getElementById('zoom'),center:document.getElementById('center'),bright:document.getElementById('bright')};
  const outputs={dist:document.getElementById('distOut'),zoom:document.getElementById('zoomOut'),center:document.getElementById('centerOut'),bright:document.getElementById('brightOut')};
- Object.keys(controls).forEach(k=>controls[k].addEventListener('input',()=>outputs[k].value=Number(controls[k].value).toFixed(2)));
- function renderZoom(){const z=Number(controls.zoom.value);return activeLens==='ultra'?z/0.5:Math.max(1,z);}
+ const zoomSteps=[0.5,0.75,1,1.5,2,2.5,3,4,5,6,7,8,9,10];
+ function getZoomValue(){return zoomSteps[Math.max(0,Math.min(13,Math.round(Number(controls.zoom.value))))];}
+ Object.keys(controls).filter(k=>k!=='zoom').forEach(k=>controls[k].addEventListener('input',()=>outputs[k].value=Number(controls[k].value).toFixed(2)));
+ controls.zoom.addEventListener('input',()=>{outputs.zoom.value=getZoomValue().toFixed(2);});
+ outputs.zoom.value=getZoomValue().toFixed(2);
+ function renderZoom(){const z=getZoomValue();return activeLens==='ultra'?z/0.5:Math.max(1,z);}
  async function switchLensForZoom(){
    if(!stream)return;
-   const wantUltra=Number(controls.zoom.value)<1,target=wantUltra?'ultra':'main';
+   const wantUltra=getZoomValue()<1,target=wantUltra?'ultra':'main';
    if(target===activeLens){if(pendingLens)cameraSwitchRequest++;pendingLens=null;return;}
    if(pendingLens===target)return;
    const deviceId=wantUltra?ultraCameraId:mainCameraId;
@@ -295,8 +299,8 @@ body.vr .eyeExit{display:block}
  }
  function handMenuItems(){
    return [
-     {id:'zoomIn',label:'ZOOM +',sub:'拡大 '+Number(controls.zoom.value).toFixed(2)+'×'},
-     {id:'zoomOut',label:'ZOOM −',sub:'縮小 '+Number(controls.zoom.value).toFixed(2)+'×'},
+     {id:'zoomIn',label:'ZOOM +',sub:'拡大 '+getZoomValue().toFixed(2)+'×'},
+     {id:'zoomOut',label:'ZOOM −',sub:'縮小 '+getZoomValue().toFixed(2)+'×'},
      {id:'object',label:detectOn?'OBJECT OFF':'OBJECT ON',sub:'物体認識'},
      {id:'mode',label:['NORMAL','GRAY','EDGE'][Number(analysisMode.value)]||'NORMAL',sub:'モード切替'}
    ];
@@ -336,8 +340,8 @@ body.vr .eyeExit{display:block}
    const px=nx*w-eyeCenter*renderZoom()*w,py=ny*h;
    if(px<x+gap||px>x+panelW-gap||py<y+gap||py>y+panelH-gap)return;
    const col=px<x+gap+cellW?0:1,row=py<y+gap+cellH?0:1,index=row*2+col;
-   if(index===0){controls.zoom.value=String(Math.min(10,Math.round((+controls.zoom.value+.5)*100)/100));controls.zoom.dispatchEvent(new Event('input',{bubbles:true}));}
-   else if(index===1){controls.zoom.value=String(Math.max(.5,Math.round((+controls.zoom.value-.5)*100)/100));controls.zoom.dispatchEvent(new Event('input',{bubbles:true}));}
+   if(index===0){controls.zoom.value=String(Math.min(13,Math.round(+controls.zoom.value)+1));controls.zoom.dispatchEvent(new Event('input',{bubbles:true}));}
+   else if(index===1){controls.zoom.value=String(Math.max(0,Math.round(+controls.zoom.value)-1));controls.zoom.dispatchEvent(new Event('input',{bubbles:true}));}
    else if(index===2){detectButton.click();}
    else if(index===3){analysisMode.value=String((Number(analysisMode.value)+1)%3);edgeThresholdWrap.classList.toggle('hidden',analysisMode.value!=='2');}
    drawOverlays();
