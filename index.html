@@ -138,7 +138,7 @@ body.vr .eyeExit{display:block}
  function drawAttitudeHud(ctx,w,h){
    const scale=Math.min(w,h),cx=w/2,cy=h/2;
    const green='#78f2c6';
-   const radius=scale*.27,pxPerDegree=scale*.0032;
+   const radius=scale*.35,pxPerDegree=scale*.0032;
    const pad=Math.max(7,scale/45),font=Math.max(8,scale/48);
    const pitch=attitude.ready?attitude.pitch:0;
    // A pitch ladder is symmetric every 180 degrees. Folding only the drawing
@@ -187,7 +187,7 @@ body.vr .eyeExit{display:block}
    ctx.save();ctx.fillStyle=green;ctx.font=`600 ${font}px ui-monospace, monospace`;
    ctx.textAlign='center';ctx.textBaseline='middle';
    for(let deg=firstTick;deg<=lastTick;deg+=5){
-     if(deg%10!==0)continue;
+     if(deg%10!==0||Math.abs(deg-pitch)>45)continue;
      const y=-(deg-pitch)*pxPerDegree;
      const xPos=cx+y*Math.sin(a);
      const yPos=cy+y*Math.cos(a);
