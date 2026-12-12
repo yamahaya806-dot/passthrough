@@ -276,7 +276,7 @@ body.vr .eyeExit{display:block}
    ];
  }
  function drawHandMenu(ctx,w,h){
-   const panelW=Math.min(w*.92,360),panelH=Math.min(h*.24,150),x=(w-panelW)/2,y=h*.61;
+   const panelW=Math.min(w*.92,360),panelH=Math.min(h*.30,190),x=(w-panelW)/2,y=(h-panelH)/2;
    const gap=7,cellW=(panelW-gap*3)/2,cellH=(panelH-gap*3)/2;
    ctx.save();ctx.fillStyle='rgba(5,12,18,.58)';ctx.strokeStyle='rgba(120,242,198,.8)';ctx.lineWidth=1.5;
    ctx.beginPath();ctx.roundRect(x,y,panelW,panelH,12);ctx.fill();ctx.stroke();
@@ -304,7 +304,7 @@ body.vr .eyeExit{display:block}
  }
  function performHandSelection(nx,ny){
    const w=overlayCanvases[0].width,h=overlayCanvases[0].height;
-   const panelW=Math.min(w*.92,360),panelH=Math.min(h*.24,150),x=(w-panelW)/2,y=h*.61;
+   const panelW=Math.min(w*.92,360),panelH=Math.min(h*.30,190),x=(w-panelW)/2,y=(h-panelH)/2;
    const gap=7,cellW=(panelW-gap*3)/2,cellH=(panelH-gap*3)/2;
    const px=nx*w,py=ny*h;
    if(px<x+gap||px>x+panelW-gap||py<y+gap||py>y+panelH-gap)return;
