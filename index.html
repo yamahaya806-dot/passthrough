@@ -172,11 +172,11 @@ body.vr .eyeExit{display:block}
    for(let deg=firstTick;deg<=lastTick;deg+=5){
      const y=-(deg-pitch)*pxPerDegree;
      const major=deg%10===0,heavy=deg%30===0;
-     const len=heavy?radius*.34:(major?radius*.25:radius*.13);
-     const centerGap=heavy?radius*.72:(major?radius*.62:radius*.48);
+     const inner=heavy?radius*1.02:(major?radius*1.10:radius*1.18);
+     const outer=radius*1.43;
      ctx.beginPath();
-     ctx.moveTo(-len,y);ctx.lineTo(-centerGap,y);
-     ctx.moveTo(centerGap,y);ctx.lineTo(len,y);
+     ctx.moveTo(-outer,y);ctx.lineTo(-inner,y);
+     ctx.moveTo(inner,y);ctx.lineTo(outer,y);
      ctx.stroke();
    }
    // Fixed aircraft reference line.
@@ -184,17 +184,20 @@ body.vr .eyeExit{display:block}
    ctx.moveTo(radius*.22,0);ctx.lineTo(radius*.92,0);ctx.stroke();
    ctx.restore();
 
-   // Keep labels upright, but place them using exactly the same rotated coordinates as the ticks.
+   // Duplicate angle labels on both sides, positioned inward from the outer pitch ticks.
+   // Keep the glyphs upright while their positions follow the rolled pitch ladder.
    ctx.save();ctx.fillStyle=green;ctx.font=`600 ${font}px ui-monospace, monospace`;
-   ctx.textAlign='center';ctx.textBaseline='middle';
+   ctx.textBaseline='middle';
    for(let deg=firstTick;deg<=lastTick;deg+=5){
      if(deg%10!==0||Math.abs(deg-pitch)>45)continue;
      const y=-(deg-pitch)*pxPerDegree;
-     const xPos=cx+y*Math.sin(a);
-     const yPos=cy+y*Math.cos(a);
-     if(yPos<cy-halfView||yPos>cy+halfView)continue;
      const label=deg>0?'+'+deg:(deg<0?'−'+Math.abs(deg):'0');
-     ctx.fillText(label,xPos,yPos);
+     const leftX=cx-radius*.96*Math.cos(a)+y*Math.sin(a);
+     const rightX=cx+radius*.96*Math.cos(a)+y*Math.sin(a);
+     const leftY=cy+radius*.96*Math.sin(a)+y*Math.cos(a);
+     const rightY=cy-radius*.96*Math.sin(a)+y*Math.cos(a);
+     if(leftY>=cy-halfView&&leftY<=cy+halfView){ctx.textAlign='left';ctx.fillText(label,leftX,leftY);}
+     if(rightY>=cy-halfView&&rightY<=cy+halfView){ctx.textAlign='right';ctx.fillText(label,rightX,rightY);}
    }
    ctx.restore();
 
