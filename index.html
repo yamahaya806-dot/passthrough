@@ -283,7 +283,7 @@ body.vr .eyeExit{display:block}
  }
  function drawHandMenu(ctx,w,h,eyeIndex){
    if(!handMenuVisible)return;
-   const panelW=Math.min(w*.78,330),btnH=Math.max(29,h*.052),gap=7,panelX=(w-panelW)/2,panelY=h*.60;
+   const panelW=Math.min(w*.78,330),btnH=Math.max(29,h*.052),gap=7,panelX=(w-panelW)/2,panelY=h*.46;
    const items=handMenuItems(),cols=2,rows=Math.ceil(items.length/cols),pad=10;
    const panelH=pad+25+rows*(btnH+gap)+pad;
    ctx.save();
@@ -405,7 +405,7 @@ body.vr .eyeExit{display:block}
      // Match the pointer against the menu in normalized source coordinates.
      const pointer=sourceToScreen(tip.x,tip.y,0),pointerX=pointer.x,pointerY=pointer.y;
      const w=videoCanvases[0].width,h=videoCanvases[0].height;
-     const panelW=Math.min(w*.78,330),btnH=Math.max(29,h*.052),gap=7,panelX=(w-panelW)/2,panelY=h*.60,pad=10;
+     const panelW=Math.min(w*.78,330),btnH=Math.max(29,h*.052),gap=7,panelX=(w-panelW)/2,panelY=h*.46,pad=10;
      const items=handMenuItems(),cols=2;
      for(let index=0;index<items.length;index++){
        const col=index%cols,row=Math.floor(index/cols),bw=(panelW-pad*2-gap)/cols;
