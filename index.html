@@ -206,7 +206,7 @@ body.vr .eyeExit{display:block}
  // 物体検出の結果座標を、レンズ歪み補正後の表示座標へ近似変換する。
  function sourceToScreen(nx,ny,eyeIndex){
    const aspect=videoCanvases[eyeIndex].width/videoCanvases[eyeIndex].height;
-   const k=+controls.dist.value,zoom=renderZoom(),center=+controls.center.value;
+   const k=+controls.dist.value,zoom=renderZoom(),center=+controls.center.value*(eyeIndex===0?1:-1);
    const sx=(nx-0.5-center)*zoom*aspect,sy=(0.5-ny)*zoom;
    let qx=sx,qy=sy;
    for(let j=0;j<5;j++){const f=1+k*(qx*qx+qy*qy);qx=sx/f;qy=sy/f;}
