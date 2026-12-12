@@ -36,8 +36,8 @@ input[type=range]{width:100%;accent-color:var(--accent);margin:7px 0 0}
 .hidden{display:none!important}
 body.vr header,body.vr footer{display:none}
 body.vr #stage{height:100%;width:100%}
-#exitVr{display:none;position:fixed;z-index:20;top:calc(12px + env(safe-area-inset-top));right:12px;background:#176b61;border:1px solid #72d6c2;color:white;padding:12px 16px;border-radius:12px}
-body.vr #exitVr{display:block}
+.eyeExit{display:none;position:absolute;z-index:8;right:8px;bottom:calc(10px + env(safe-area-inset-bottom));background:#176b61dd;border:1px solid #72d6c2;color:white;padding:7px 9px;border-radius:9px;font-size:10px;white-space:nowrap;transform:translateX(0)}
+body.vr .eyeExit{display:block}
 @media (orientation:portrait){#stage{min-height:240px}}
 </style>
 </head>
@@ -45,13 +45,12 @@ body.vr #exitVr{display:block}
 <div id="app">
 <header><h1>Mobile VR Passthrough</h1><span id="status">待機中</span></header>
 <main id="stage">
-  <section class="eye"><canvas class="videoCanvas" id="left"></canvas><canvas class="overlay" id="leftOverlay"></canvas></section>
-  <section class="eye"><canvas class="videoCanvas" id="right"></canvas><canvas class="overlay" id="rightOverlay"></canvas></section>
+  <section class="eye"><canvas class="videoCanvas" id="left"></canvas><canvas class="overlay" id="leftOverlay"></canvas><button class="eyeExit" id="exitVrLeft">設定へ戻る</button></section>
+  <section class="eye"><canvas class="videoCanvas" id="right"></canvas><canvas class="overlay" id="rightOverlay"></canvas><button class="eyeExit" id="exitVrRight">設定へ戻る</button></section>
   <div class="seam"></div>
   <div id="hud"><span class="pill">L / 左目</span><span class="pill" id="sensor">センサー未確認</span><span class="pill" id="detectStatus">物体認識 OFF</span><span class="pill">R / 右目</span></div>
   <div id="empty">カメラを開始すると、左右に同じ映像を表示します。<br>iPhoneを横向きにしてゴーグルへ装着してください。</div>
 </main>
-<button id="exitVr">設定画面に戻る</button>
 <footer>
   <div class="actions">
     <button class="primary" id="start">カメラを開始</button>
@@ -139,43 +138,53 @@ body.vr #exitVr{display:block}
  function drawAttitudeHud(ctx,w,h){
    const scale=Math.min(w,h),cx=w/2,cy=h/2;
    const green='#78f2c6',dim='#78f2c688';
-   ctx.save();ctx.font=`600 ${Math.max(9,scale/38)}px ui-monospace, SFMono-Regular, monospace`;
-   ctx.textBaseline='top';ctx.fillStyle=green;ctx.strokeStyle=dim;ctx.lineWidth=1;
-   const pad=Math.max(7,scale/45),line=Math.max(12,scale/27);
-   ctx.fillText('CAM '+renderFps.toFixed(0)+' FPS',pad,pad);
-   ctx.fillText('DET '+(detectOn?detectFps.toFixed(1):'--')+' FPS',pad,pad+line);
+   const radius=scale*.27,pxPerDegree=scale*.00165;
+   const pitchShift=attitude.pitch*pxPerDegree;
+   const pad=Math.max(7,scale/45),font=Math.max(8,scale/48);
+   // Compact telemetry is placed close to the aircraft marker.
+   ctx.save();ctx.font=`600 ${font}px ui-monospace, monospace`;
+   ctx.fillStyle=green;ctx.textBaseline='middle';ctx.textAlign='left';
+   ctx.fillText('CAM '+renderFps.toFixed(0),cx-radius*.95,cy+scale*.055);
+   ctx.fillText('DET '+(detectOn?detectFps.toFixed(1):'--'),cx-radius*.95,cy+scale*.085);
    ctx.textAlign='right';
-   ctx.fillText('PITCH '+(attitude.ready?attitude.pitch.toFixed(1):'--')+'°',w-pad,pad);
-   ctx.fillText('ROLL  '+(attitude.ready?attitude.roll.toFixed(1):'--')+'°',w-pad,pad+line);
+   ctx.fillText('P '+(attitude.ready?attitude.pitch.toFixed(1):'--')+'°',cx+radius*.95,cy+scale*.055);
+   ctx.fillText('R '+(attitude.ready?attitude.roll.toFixed(1):'--')+'°',cx+radius*.95,cy+scale*.085);
    ctx.restore();
 
-   const radius=scale*.29,pxPerDegree=scale*.0042;
-   ctx.save();ctx.beginPath();ctx.arc(cx,cy,radius,0,Math.PI*2);ctx.clip();
-   // Keep the horizon displacement and pitch ladder on the same degree scale.
-   // Do not clamp at a fixed angle: let the circular viewport provide the visible limit.
-   const pitchShift=attitude.pitch*pxPerDegree;
+   // Wide rectangular viewport: keeps the lower scale readable at large pitch angles.
+   ctx.save();
+   ctx.beginPath();ctx.rect(cx-radius*1.45,cy-scale*.43,radius*2.9,scale*.86);ctx.clip();
    ctx.translate(cx,cy-pitchShift);
    ctx.rotate(-attitude.roll*Math.PI/180);
-   ctx.strokeStyle=green;ctx.fillStyle=green;ctx.lineWidth=Math.max(1.2,scale/260);
-   ctx.beginPath();ctx.moveTo(-radius*1.35,0);ctx.lineTo(-radius*.2,0);ctx.moveTo(radius*.2,0);ctx.lineTo(radius*1.35,0);ctx.stroke();
-   ctx.lineWidth=Math.max(1,scale/330);
-   for(let deg=-30;deg<=30;deg+=10){
+   ctx.strokeStyle=green;ctx.fillStyle=green;ctx.lineWidth=Math.max(1,scale/330);
+   for(let deg=-90;deg<=90;deg+=10){
      if(deg===0)continue;
-     const y=-deg*pxPerDegree,len=deg%20===0?radius*.38:radius*.23;
+     const y=-deg*pxPerDegree;
+     const major=deg%30===0,len=major?radius*.32:radius*.19;
      ctx.beginPath();ctx.moveTo(-len,y);ctx.lineTo(-len*.35,y);ctx.moveTo(len*.35,y);ctx.lineTo(len,y);ctx.stroke();
+   }
+   ctx.beginPath();ctx.moveTo(-radius*.9,0);ctx.lineTo(-radius*.22,0);ctx.moveTo(radius*.22,0);ctx.lineTo(radius*.9,0);ctx.stroke();
+   ctx.restore();
 
+   // Upright scale labels use the same pitch/roll transform as the ladder.
+   ctx.save();ctx.fillStyle=green;ctx.font=`600 ${font}px ui-monospace, monospace`;ctx.textAlign='center';ctx.textBaseline='middle';
+   const a=attitude.roll*Math.PI/180;
+   for(let deg=-90;deg<=90;deg+=10){
+     if(deg===0)continue;
+     const y=-deg*pxPerDegree;
+     const xPos=cx+y*Math.sin(a);
+     const yPos=cy-pitchShift+y*Math.cos(a);
+     if(yPos<cy-scale*.425||yPos>cy+scale*.425)continue;
+     ctx.fillText(String(Math.abs(deg)),xPos,yPos);
    }
    ctx.restore();
-   // Keep pitch numerals upright while positioning them on the rotated ladder.
-   ctx.save();ctx.fillStyle=green;ctx.font=`600 ${Math.max(8,scale/48)}px ui-monospace, monospace`;ctx.textAlign='center';ctx.textBaseline='middle';
-   for(let deg=-30;deg<=30;deg+=10){if(deg===0)continue;const y=-deg*pxPerDegree;const a=attitude.roll*Math.PI/180;const xPos=cx+y*Math.sin(a);const yPos=cy-pitchShift+y*Math.cos(a);ctx.fillText(String(Math.abs(deg)),xPos,yPos);}
-   ctx.restore();
+
+   // Fixed aircraft reference marker.
    ctx.save();ctx.strokeStyle=green;ctx.lineWidth=Math.max(2,scale/180);
    ctx.beginPath();ctx.moveTo(cx-radius*.28,cy);ctx.lineTo(cx-radius*.09,cy+scale*.012);ctx.lineTo(cx,cy+scale*.018);ctx.lineTo(cx+radius*.09,cy+scale*.012);ctx.lineTo(cx+radius*.28,cy);ctx.stroke();
    ctx.beginPath();ctx.moveTo(cx,cy-scale*.035);ctx.lineTo(cx,cy-scale*.012);ctx.stroke();ctx.restore();
-   ctx.save();ctx.font=`600 ${Math.max(8,scale/44)}px ui-monospace, monospace`;
-   ctx.fillStyle=attitude.ready?green:'#ffc66d';ctx.textAlign='center';ctx.textBaseline='bottom';
-   ctx.fillText((attitude.ready?'IMU OK':'IMU WAIT')+'  |  '+(detectOn?'OBJECT TRACK':'OBJECT STBY'),cx,h-Math.max(8,scale*.025));ctx.restore();
+   ctx.save();ctx.font=`600 ${font}px ui-monospace, monospace`;ctx.fillStyle=attitude.ready?green:'#ffc66d';ctx.textAlign='center';ctx.textBaseline='bottom';
+   ctx.fillText((attitude.ready?'IMU OK':'IMU WAIT')+' | '+(detectOn?'OBJECT TRACK':'OBJECT STBY'),cx,h-pad);ctx.restore();
  }
  function drawOverlays(){
    overlayCanvases.forEach((canvas,i)=>{
@@ -233,7 +242,16 @@ body.vr #exitVr{display:block}
  document.getElementById('start').addEventListener('click',start);
  document.getElementById('stop').addEventListener('click',stop);
  document.getElementById('vr').addEventListener('click',()=>document.body.classList.contains('vr')?exitVr():enterVr());
- document.getElementById('exitVr').addEventListener('click',exitVr);
+ document.getElementById('exitVrLeft').addEventListener('click',exitVr);
+ document.getElementById('exitVrRight').addEventListener('click',exitVr);
+ function positionEyeExitButtons(){
+   const shift=+controls.center.value*(+controls.zoom.value)*Math.min(videoCanvases[0].width,videoCanvases[0].height);
+   document.getElementById('exitVrLeft').style.transform=`translateX(${-shift}px)`;
+   document.getElementById('exitVrRight').style.transform=`translateX(${shift}px)`;
+ }
+ controls.center.addEventListener('input',positionEyeExitButtons);
+ controls.zoom.addEventListener('input',positionEyeExitButtons);
+
  detectButton.addEventListener('click',()=>{
    if(!worker){detectionRequested=true;detectButton.disabled=true;detectButton.textContent='モデル読み込み中';startDetection();return;}
    detectOn=!detectOn;detections= [];drawOverlays();
