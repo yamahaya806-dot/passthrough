@@ -285,7 +285,8 @@ body.vr .eyeExit{display:block}
    const el=document.getElementById('navPickerStatus');if(!el)return;
    const p=navPosition?`現在地取得済み（精度 約${Math.round(navPosition.accuracy||0)}m）`:'現在地を取得中／未許可';
    const d=navDestination?`目的地設定済み：${navDestination.lat.toFixed(5)}, ${navDestination.lng.toFixed(5)}`:'地図をタップして目的地を選択';
-   el.textContent=p+'。'+d;
+   const route=navRouteSteps.length?` 徒歩ルート ${(navRouteDistance/1000).toFixed(2)} km・目安 ${Math.round(navRouteDuration/60)} 分。`:''; 
+   el.textContent=p+'。'+d+route;
  }
  function setNavDestination(latlng){
    navDestination={lat:latlng.lat,lng:latlng.lng};
