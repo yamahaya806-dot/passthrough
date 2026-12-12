@@ -31,6 +31,7 @@ button:disabled{opacity:.45}
 .settings{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
 label{font-size:11px;color:#b9c6d4;display:block}
 input[type=range]{width:100%;accent-color:var(--accent);margin:7px 0 0}
+select{width:100%;margin-top:7px;padding:7px 8px;border:1px solid #39485c;border-radius:8px;background:#202b39;color:#f4f7fb;font:inherit;font-size:12px}
 .note{font-size:11px;line-height:1.55;color:#9eacbc;margin:10px 2px 0}
 #warning{color:#ffd58a}
 .hidden{display:none!important}
@@ -65,6 +66,8 @@ body.vr .eyeExit{display:block}
     <label>左右の中心調整 <output id="centerOut">0</output><input id="center" type="range" min="-0.15" max="0.15" step="0.005" value="0"></label>
     <label>明るさ <output id="brightOut">1.00</output><input id="bright" type="range" min="0.5" max="1.8" step="0.05" value="1"></label>
     <label>認識FPS上限 <output id="detectFpsOut">5</output> FPS<input id="detectFpsLimit" type="range" min="2" max="10" step="1" value="5"></label>
+    <label>映像解析モード<select id="analysisMode"><option value="0">通常</option><option value="1">グレースケール</option><option value="2">エッジ検出</option></select></label>
+    <label id="edgeThresholdWrap" class="hidden">エッジ検出しきい値 <output id="edgeThresholdOut">0.18</output><input id="edgeThreshold" type="range" min="0.05" max="0.60" step="0.01" value="0.18"></label>
   </div>
   <p class="note" id="warning">試作版です。左右同一映像の簡易パススルーで、真の立体視・6DoFには対応しません。映像遅延があるため、装着したまま歩かず着席して試してください。</p>
   <p class="note">物体認識は端末内で処理し、カメラ映像を外部へ送信しません。初回のみ認識ライブラリとモデルをインターネットから読み込みます。HTTPSで開いてください。</p>
@@ -87,11 +90,36 @@ body.vr .eyeExit{display:block}
  Object.keys(controls).forEach(k=>controls[k].addEventListener('input',()=>outputs[k].value=Number(controls[k].value).toFixed(2)));
  const detectFpsLimit=document.getElementById('detectFpsLimit'),detectFpsOut=document.getElementById('detectFpsOut');
  detectFpsLimit.addEventListener('input',()=>{detectFpsOut.value=detectFpsLimit.value;});
+ const analysisMode=document.getElementById('analysisMode');
+ const edgeThreshold=document.getElementById('edgeThreshold');
+ const edgeThresholdOut=document.getElementById('edgeThresholdOut');
+ const edgeThresholdWrap=document.getElementById('edgeThresholdWrap');
+ analysisMode.addEventListener('change',()=>{edgeThresholdWrap.classList.toggle('hidden',analysisMode.value!=='2');});
+ edgeThreshold.addEventListener('input',()=>{edgeThresholdOut.value=Number(edgeThreshold.value).toFixed(2);});
 
  const vertex=`attribute vec2 p; varying vec2 uv; void main(){uv=(p+1.0)*0.5;gl_Position=vec4(p,0.,1.);}`;
- const fragment=`precision mediump float; varying vec2 uv; uniform sampler2D tex; uniform float k; uniform float zoom; uniform float center; uniform float bright; uniform float aspect;
- void main(){vec2 q=uv-0.5;q.x*=aspect;float r2=dot(q,q);q*=1.0+k*r2;q.x/=aspect;q/=zoom;q.x+=center;vec2 t=q+0.5;
- if(t.x<0.0||t.x>1.0||t.y<0.0||t.y>1.0){gl_FragColor=vec4(0.,0.,0.,1.);}else{vec4 c=texture2D(tex,t);gl_FragColor=vec4(c.rgb*bright,1.);}}`;
+ const fragment=`precision mediump float; varying vec2 uv; uniform sampler2D tex; uniform float k; uniform float zoom; uniform float center; uniform float bright; uniform float aspect; uniform float analysisMode; uniform float edgeThreshold; uniform vec2 texelSize;
+ float luminance(vec2 p){return dot(texture2D(tex,clamp(p,vec2(0.0),vec2(1.0))).rgb,vec3(0.299,0.587,0.114));}
+ void main(){
+   vec2 q=uv-0.5;q.x*=aspect;float r2=dot(q,q);q*=1.0+k*r2;q.x/=aspect;q/=zoom;q.x+=center;vec2 t=q+0.5;
+   if(t.x<0.0||t.x>1.0||t.y<0.0||t.y>1.0){gl_FragColor=vec4(0.,0.,0.,1.);}
+   else{
+     vec3 rgb=texture2D(tex,t).rgb;
+     if(analysisMode<0.5){gl_FragColor=vec4(rgb*bright,1.0);}
+     else if(analysisMode<1.5){float y=luminance(t)*bright;gl_FragColor=vec4(vec3(y),1.0);}
+     else{
+       vec2 d=texelSize;
+       float tl=luminance(t+vec2(-d.x,-d.y)),tc=luminance(t+vec2(0.0,-d.y)),tr=luminance(t+vec2(d.x,-d.y));
+       float ml=luminance(t+vec2(-d.x,0.0)),mr=luminance(t+vec2(d.x,0.0));
+       float bl=luminance(t+vec2(-d.x,d.y)),bc=luminance(t+vec2(0.0,d.y)),br=luminance(t+vec2(d.x,d.y));
+       float gx=-tl-2.0*ml-bl+tr+2.0*mr+br;
+       float gy=-tl-2.0*tc-tr+bl+2.0*bc+br;
+       float edge=length(vec2(gx,gy));
+       float line=step(edgeThreshold,edge);
+       gl_FragColor=vec4(vec3(line),1.0);
+     }
+   }
+ }`;
 
  function setup(canvas){
    const gl=canvas.getContext('webgl',{alpha:false,antialias:false,preserveDrawingBuffer:false});
@@ -115,12 +143,14 @@ body.vr .eyeExit{display:block}
    if(!stream||video.readyState<2){raf=requestAnimationFrame(draw);return;}
    resize();
    renderFrames++;const fpsNow=performance.now();if(!renderFpsStart)renderFpsStart=fpsNow;if(fpsNow-renderFpsStart>=1000){renderFps=renderFrames*1000/(fpsNow-renderFpsStart);renderFrames=0;renderFpsStart=fpsNow;}
-   const vals={k:+controls.dist.value,zoom:+controls.zoom.value,center:+controls.center.value,bright:+controls.bright.value};
+   const vals={k:+controls.dist.value,zoom:+controls.zoom.value,center:+controls.center.value,bright:+controls.bright.value,analysisMode:+analysisMode.value,edgeThreshold:+edgeThreshold.value};
    gls.forEach(({gl,pr,tex},i)=>{
      gl.useProgram(pr);gl.bindTexture(gl.TEXTURE_2D,tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
      try{gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,video);}catch(e){}
      const set=(n,v)=>gl.uniform1f(gl.getUniformLocation(pr,n),v);
      set('k',vals.k);set('zoom',vals.zoom);set('center',vals.center*(i===0?1:-1));set('bright',vals.bright);set('aspect',videoCanvases[i].width/videoCanvases[i].height);
+     set('analysisMode',vals.analysisMode);set('edgeThreshold',vals.edgeThreshold);
+     gl.uniform2f(gl.getUniformLocation(pr,'texelSize'),1/Math.max(1,video.videoWidth),1/Math.max(1,video.videoHeight));
      gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
    });
    raf=requestAnimationFrame(draw);
