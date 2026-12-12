@@ -306,7 +306,8 @@ body.vr .eyeExit{display:block}
    const w=overlayCanvases[0].width,h=overlayCanvases[0].height;
    const panelW=Math.min(w*.92,360),panelH=Math.min(h*.30,190),x=(w-panelW)/2,y=(h-panelH)/2;
    const gap=7,cellW=(panelW-gap*3)/2,cellH=(panelH-gap*3)/2;
-   const eyeCenter=+controls.center.value;\n   const px=nx*w-eyeCenter*(+controls.zoom.value)*w,py=ny*h;
+   const eyeCenter=+controls.center.value;
+   const px=nx*w-eyeCenter*(+controls.zoom.value)*w,py=ny*h;
    if(px<x+gap||px>x+panelW-gap||py<y+gap||py>y+panelH-gap)return;
    const col=px<x+gap+cellW?0:1,row=py<y+gap+cellH?0:1,index=row*2+col;
    if(index===0){controls.zoom.value=String(Math.min(1.5,+controls.zoom.value+.1));outputs.zoom.value=(+controls.zoom.value).toFixed(2);}
