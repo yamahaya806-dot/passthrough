@@ -64,7 +64,7 @@ body.vr .eyeExit{display:block}
   <p class="note" id="cameraInfoResult" aria-live="polite">カメラ情報は、カメラを開始してから確認できます。</p>
   <div class="settings">
     <label>レンズ歪み補正 <output id="distOut">0.18</output><input id="dist" type="range" min="0" max="0.45" step="0.01" value="0.18"></label>
-    <label>表示倍率 <output id="zoomOut">1.00</output><input id="zoom" type="range" min="0.5" max="3" step="0.01" value="1"></label>
+    <label>表示倍率 <output id="zoomOut">1.00</output><input id="zoom" type="range" min="0.5" max="10" step="0.01" value="1"></label>
     <label>左右の中心調整 <output id="centerOut">0</output><input id="center" type="range" min="-0.15" max="0.15" step="0.005" value="0"></label>
     <label>明るさ <output id="brightOut">1.00</output><input id="bright" type="range" min="0.5" max="1.8" step="0.05" value="1"></label>
     <label>認識FPS上限 <output id="detectFpsOut">5</output> FPS<input id="detectFpsLimit" type="range" min="2" max="10" step="1" value="5"></label>
@@ -87,12 +87,31 @@ body.vr .eyeExit{display:block}
  const cameraInfoButton=document.getElementById('cameraInfo');
  const cameraInfoResult=document.getElementById('cameraInfoResult');
  let stream=null,raf=0,gls=[],worker=null,detectOn=false,detectionBusy=false,detectionRequested=false;
+ let ultraCameraId=null,mainCameraId=null,activeLens="main",cameraSwitchRequest=0;
  let handDetector=null,handScriptLoading=false,handVisible=false,handBusy=false,handLastAt=0,handPointer={x:.5,y:.5,active:false},handPinching=false,handLastAction=0;
  let detections=[],lastDetectAt=0,detectFrames=0,detectFps=0,fpsStart=0,motionHandler=null;
  let attitude={pitch:0,roll:0,ready:false},heading={degrees:null,ready:false},renderFrames=0,renderFps=0,renderFpsStart=0;
  const controls={dist:document.getElementById('dist'),zoom:document.getElementById('zoom'),center:document.getElementById('center'),bright:document.getElementById('bright')};
  const outputs={dist:document.getElementById('distOut'),zoom:document.getElementById('zoomOut'),center:document.getElementById('centerOut'),bright:document.getElementById('brightOut')};
  Object.keys(controls).forEach(k=>controls[k].addEventListener('input',()=>outputs[k].value=Number(controls[k].value).toFixed(2)));
+ function renderZoom(){const z=Number(controls.zoom.value);return activeLens==='ultra'?z/0.5:Math.max(1,z);}
+ async function switchLensForZoom(){
+   if(!stream)return;
+   const wantUltra=Number(controls.zoom.value)<1,target=wantUltra?'ultra':'main';
+   if(target===activeLens)return;
+   const deviceId=wantUltra?ultraCameraId:mainCameraId;
+   if(!deviceId){cameraInfoResult.textContent=wantUltra?'超広角カメラが見つかりません。現在のカメラを維持します。':'広角カメラのIDを取得できません。現在のカメラを維持します。';return;}
+   const request=++cameraSwitchRequest;
+   try{
+     const next=await navigator.mediaDevices.getUserMedia({audio:false,video:{deviceId:{exact:deviceId},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}}});
+     if(request!==cameraSwitchRequest){next.getTracks().forEach(t=>t.stop());return;}
+     const previous=stream;video.srcObject=next;await video.play();
+     if(request!==cameraSwitchRequest){next.getTracks().forEach(t=>t.stop());return;}
+     stream=next;activeLens=target;previous?.getTracks().forEach(t=>t.stop());
+     cameraInfoResult.textContent=target==='ultra'?'現在使用中：背面超広角カメラ（0.5×～0.9×）':'現在使用中：背面広角カメラ（1×以上）';positionEyeExitButtons();
+   }catch(e){cameraInfoResult.textContent='レンズ切り替えに失敗：'+e.message;}
+ }
+ controls.zoom.addEventListener('input',()=>{switchLensForZoom();positionEyeExitButtons();});
  const detectFpsLimit=document.getElementById('detectFpsLimit'),detectFpsOut=document.getElementById('detectFpsOut');
  detectFpsLimit.addEventListener('input',()=>{detectFpsOut.value=detectFpsLimit.value;});
  const analysisMode=document.getElementById('analysisMode');
@@ -149,7 +168,7 @@ body.vr .eyeExit{display:block}
    resize();
    handDetectionTick();
    renderFrames++;const fpsNow=performance.now();if(!renderFpsStart)renderFpsStart=fpsNow;if(fpsNow-renderFpsStart>=1000){renderFps=renderFrames*1000/(fpsNow-renderFpsStart);renderFrames=0;renderFpsStart=fpsNow;}
-   const vals={k:+controls.dist.value,zoom:+controls.zoom.value,center:+controls.center.value,bright:+controls.bright.value,analysisMode:+analysisMode.value,edgeThreshold:+edgeThreshold.value};
+   const vals={k:+controls.dist.value,zoom:renderZoom(),center:+controls.center.value,bright:+controls.bright.value,analysisMode:+analysisMode.value,edgeThreshold:+edgeThreshold.value};
    gls.forEach(({gl,pr,tex},i)=>{
      gl.useProgram(pr);gl.bindTexture(gl.TEXTURE_2D,tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
      try{gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,video);}catch(e){}
@@ -164,7 +183,7 @@ body.vr .eyeExit{display:block}
  // 物体検出の結果座標を、レンズ歪み補正後の表示座標へ近似変換する。
  function sourceToScreen(nx,ny,eyeIndex){
    const aspect=videoCanvases[eyeIndex].width/videoCanvases[eyeIndex].height;
-   const k=+controls.dist.value,zoom=+controls.zoom.value,center=+controls.center.value*(eyeIndex===0?1:-1);
+   const k=+controls.dist.value,zoom=renderZoom(),center=+controls.center.value*(eyeIndex===0?1:-1);
    const sx=(nx-0.5-center)*zoom*aspect,sy=(0.5-ny)*zoom;
    let qx=sx,qy=sy;
    for(let j=0;j<5;j++){const f=1+k*(qx*qx+qy*qy);qx=sx/f;qy=sy/f;}
@@ -314,7 +333,7 @@ body.vr .eyeExit{display:block}
    const px=nx*w,py=ny*h;
    if(px<x+gap||px>x+panelW-gap||py<y+gap||py>y+panelH-gap)return;
    const col=px<x+gap+cellW?0:1,row=py<y+gap+cellH?0:1,index=row*2+col;
-   if(index===0){controls.zoom.value=String(Math.min(3,+controls.zoom.value+.1));outputs.zoom.value=(+controls.zoom.value).toFixed(2);}
+   if(index===0){controls.zoom.value=String(Math.min(10,+controls.zoom.value+.1));outputs.zoom.value=(+controls.zoom.value).toFixed(2);}
    else if(index===1){controls.zoom.value=String(Math.max(.5,+controls.zoom.value-.1));outputs.zoom.value=(+controls.zoom.value).toFixed(2);}
    else if(index===2){detectButton.click();}
    else if(index===3){analysisMode.value=String((Number(analysisMode.value)+1)%3);edgeThresholdWrap.classList.toggle('hidden',analysisMode.value!=='2');}
@@ -389,8 +408,8 @@ body.vr .eyeExit{display:block}
    overlayCanvases.forEach((canvas,i)=>{
      const ctx=canvas.getContext('2d');if(!ctx)return;const w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);
      const eyeCenter=+controls.center.value*(i===0?1:-1);
-     ctx.save();ctx.translate(-eyeCenter*(+controls.zoom.value)*w,0);drawAttitudeHud(ctx,w,h);ctx.restore();
-     if(handVisible&&document.body.classList.contains('vr')){ctx.save();ctx.translate(-eyeCenter*(+controls.zoom.value)*w,0);drawHandMenu(ctx,w,h);drawHandPointer(ctx,w,h);ctx.restore();}
+     ctx.save();ctx.translate(-eyeCenter*renderZoom()*w,0);drawAttitudeHud(ctx,w,h);ctx.restore();
+     if(handVisible&&document.body.classList.contains('vr')){ctx.save();ctx.translate(-eyeCenter*renderZoom()*w,0);drawHandMenu(ctx,w,h);drawHandPointer(ctx,w,h);ctx.restore();}
      if(!detectOn||!detections.length||!video.videoWidth)return;
      ctx.lineWidth=Math.max(2,w/300);ctx.font=`600 ${Math.max(12,w/38)}px -apple-system, sans-serif`;
      detections.forEach(d=>{
@@ -427,7 +446,11 @@ body.vr .eyeExit{display:block}
    try{
      if(!navigator.mediaDevices?.getUserMedia)throw Error('カメラAPIが使えません。HTTPSで開いてください。');
      stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}}});
-     video.srcObject=stream;await video.play();gls=videoCanvases.map(setup);empty.classList.add('hidden');
+     video.srcObject=stream;await video.play();
+     const cameras=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
+     const currentTrack=stream.getVideoTracks()[0];mainCameraId=currentTrack?.getSettings?.().deviceId||cameras.find(d=>/背面デュアル広角|back.*wide|wide/i.test(d.label))?.deviceId||null;
+     ultraCameraId=cameras.find(d=>/背面超広角|ultra.?wide|ultrawide/i.test(d.label))?.deviceId||null;activeLens='main';
+     gls=videoCanvases.map(setup);empty.classList.add('hidden');
      document.getElementById('start').disabled=true;document.getElementById('stop').disabled=false;status.textContent='カメラ動作中';detectButton.disabled=false;cameraInfoButton.disabled=false;raf=requestAnimationFrame(draw);
    }catch(e){status.textContent='起動できません';if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}alert('カメラを開始できませんでした。\\n'+e.message+'\\nSafariのカメラ許可とHTTPS接続を確認してください。');}
  }
@@ -466,7 +489,7 @@ body.vr .eyeExit{display:block}
  document.getElementById('exitVrLeft').addEventListener('click',exitVr);
  document.getElementById('exitVrRight').addEventListener('click',exitVr);
  function positionEyeExitButtons(){
-   const shift=+controls.center.value*(+controls.zoom.value)*document.querySelector('.eye').clientWidth;
+   const shift=+controls.center.value*renderZoom()*document.querySelector('.eye').clientWidth;
    document.getElementById('exitVrLeft').style.transform=`translateX(${-shift}px)`;
    document.getElementById('exitVrRight').style.transform=`translateX(${shift}px)`;
  }
