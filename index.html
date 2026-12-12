@@ -63,9 +63,9 @@ body.vr .eyeExit{display:block}
   </div>
   <p class="note" id="cameraInfoResult" aria-live="polite">カメラ情報は、カメラを開始してから確認できます。</p>
   <div class="settings">
-    <label>レンズ歪み補正 <output id="distOut">0.18</output><input id="dist" type="range" min="0" max="0.45" step="0.01" value="0.18"></label>
+    <label>レンズ歪み補正 <output id="distOut">0.00</output><input id="dist" type="range" min="0" max="0.45" step="0.01" value="0"></label>
     <label>表示倍率 <output id="zoomOut">1.00</output><input id="zoom" type="range" min="0" max="13" step="1" value="2"></label>
-    <label>左右の中心調整 <output id="centerOut">0</output><input id="center" type="range" min="-0.15" max="0.15" step="0.005" value="0"></label>
+    <label>左右の中心調整 <output id="centerOut">-0.07</output><input id="center" type="range" min="-0.15" max="0.15" step="0.005" value="-0.07"></label>
     <label>明るさ <output id="brightOut">1.00</output><input id="bright" type="range" min="0.5" max="1.8" step="0.05" value="1"></label>
     <label>認識FPS上限 <output id="detectFpsOut">5</output> FPS<input id="detectFpsLimit" type="range" min="2" max="10" step="1" value="5"></label>
     <label>映像解析モード<select id="analysisMode"><option value="0">通常</option><option value="2">モノクロ輪郭強調</option><option value="3">カラー輪郭強調</option></select></label>
@@ -390,7 +390,7 @@ body.vr .eyeExit{display:block}
    if(pinching&&!handPinching&&now-handLastAction>450){
      handLastAction=now;
      if(!handMenuVisible){
-       if(handMenuConfirmCount===0||now-handMenuFirstPinchAt>4000){
+       if(handMenuConfirmCount===0||now-handMenuFirstPinchAt>2000){
          handMenuConfirmCount=1;
          handMenuFirstPinchAt=now;
        }else{
