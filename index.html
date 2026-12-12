@@ -245,12 +245,14 @@ body.vr .eyeExit{display:block}
  document.getElementById('exitVrLeft').addEventListener('click',exitVr);
  document.getElementById('exitVrRight').addEventListener('click',exitVr);
  function positionEyeExitButtons(){
-   const shift=+controls.center.value*(+controls.zoom.value)*Math.min(videoCanvases[0].width,videoCanvases[0].height);
+   const shift=+controls.center.value*(+controls.zoom.value)*document.querySelector('.eye').clientWidth;
    document.getElementById('exitVrLeft').style.transform=`translateX(${-shift}px)`;
    document.getElementById('exitVrRight').style.transform=`translateX(${shift}px)`;
  }
  controls.center.addEventListener('input',positionEyeExitButtons);
  controls.zoom.addEventListener('input',positionEyeExitButtons);
+ window.addEventListener('resize',positionEyeExitButtons);
+ positionEyeExitButtons();
 
  detectButton.addEventListener('click',()=>{
    if(!worker){detectionRequested=true;detectButton.disabled=true;detectButton.textContent='モデル読み込み中';startDetection();return;}
