@@ -83,6 +83,7 @@ body.vr .eyeExit{display:block}
  const sensor=document.getElementById('sensor'),detectStatus=document.getElementById('detectStatus');
  const detectButton=document.getElementById('detect');
  let stream=null,raf=0,gls=[],worker=null,detectOn=false,detectionBusy=false,detectionRequested=false;
+ let handWorker=null,handVisible=false,handBusy=false,handLastAt=0,handReady=false;
  let detections=[],lastDetectAt=0,detectFrames=0,detectFps=0,fpsStart=0,motionHandler=null;
  let attitude={pitch:0,roll:0,ready:false},heading={degrees:null,ready:false},renderFrames=0,renderFps=0,renderFpsStart=0;
  const controls={dist:document.getElementById('dist'),zoom:document.getElementById('zoom'),center:document.getElementById('center'),bright:document.getElementById('bright')};
@@ -142,6 +143,7 @@ body.vr .eyeExit{display:block}
  function draw(){
    if(!stream||video.readyState<2){raf=requestAnimationFrame(draw);return;}
    resize();
+   handDetectionTick();
    renderFrames++;const fpsNow=performance.now();if(!renderFpsStart)renderFpsStart=fpsNow;if(fpsNow-renderFpsStart>=1000){renderFps=renderFrames*1000/(fpsNow-renderFpsStart);renderFrames=0;renderFpsStart=fpsNow;}
    const vals={k:+controls.dist.value,zoom:+controls.zoom.value,center:+controls.center.value,bright:+controls.bright.value,analysisMode:+analysisMode.value,edgeThreshold:+edgeThreshold.value};
    gls.forEach(({gl,pr,tex},i)=>{
@@ -265,11 +267,45 @@ body.vr .eyeExit{display:block}
    ctx.fillText((attitude.ready?'IMU OK':'IMU WAIT')+' | '+(detectOn?'OBJECT TRACK':'OBJECT STBY'),cx,h-pad);
    ctx.restore();
  }
+ function drawHandMenu(ctx,w,h){
+   const panelW=Math.min(w*.72,260),panelH=82,x=(w-panelW)/2,y=h*.66;
+   ctx.save();ctx.fillStyle='rgba(5,12,18,.46)';ctx.strokeStyle='rgba(120,242,198,.72)';ctx.lineWidth=1.5;
+   const r=12;ctx.beginPath();ctx.roundRect(x,y,panelW,panelH,r);ctx.fill();ctx.stroke();
+   ctx.fillStyle='#78f2c6';ctx.font=`600 ${Math.max(12,w/34)}px -apple-system,sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';
+   ctx.fillText('HAND MENU',w/2,y+panelH*.32);
+   ctx.fillStyle='#edf3fa';ctx.font=`${Math.max(10,w/42)}px -apple-system,sans-serif`;
+   ctx.fillText('手を認識中',w/2,y+panelH*.68);ctx.restore();
+ }
+ function startHandDetection(){
+   if(handWorker||!stream)return;
+   try{
+    handWorker=new Worker(new URL('./hand-worker.js',location.href));
+    handWorker.onmessage=e=>{
+     const m=e.data||{};
+     if(m.type==='ready'){handReady=true;handLastAt=0;}
+     if(m.type==='result'){handVisible=!!m.visible;drawOverlays();}
+     if(m.type==='error'){handVisible=false;handReady=false;console.warn('Hand detection:',m.message);}
+    };
+    handWorker.onerror=e=>{handVisible=false;handReady=false;console.warn('Hand worker:',e.message);};
+    handWorker.postMessage({type:'init'});
+   }catch(e){console.warn('Hand worker unavailable:',e);}
+ }
+ async function handDetectionTick(){
+   if(!document.body.classList.contains('vr')||!handReady||!handWorker||handBusy||video.readyState<2)return;
+   const now=performance.now();if(now-handLastAt<250)return;handLastAt=now;handBusy=true;
+   try{const bitmap=await createImageBitmap(video);handWorker.postMessage({type:'frame',bitmap,timestamp:now},[bitmap]);}
+   catch(e){handBusy=false;console.warn(e);}
+ }
+ function stopHandDetection(){
+   if(handWorker){try{handWorker.postMessage({type:'close'});handWorker.terminate();}catch(e){}}
+   handWorker=null;handReady=false;handBusy=false;handVisible=false;handLastAt=0;
+ }
  function drawOverlays(){
    overlayCanvases.forEach((canvas,i)=>{
      const ctx=canvas.getContext('2d');if(!ctx)return;const w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);
      const eyeCenter=+controls.center.value*(i===0?1:-1);
      ctx.save();ctx.translate(-eyeCenter*(+controls.zoom.value)*w,0);drawAttitudeHud(ctx,w,h);ctx.restore();
+     if(handVisible&&document.body.classList.contains('vr'))drawHandMenu(ctx,w,h);
      if(!detectOn||!detections.length||!video.videoWidth)return;
      ctx.lineWidth=Math.max(2,w/300);ctx.font=`600 ${Math.max(12,w/38)}px -apple-system, sans-serif`;
      detections.forEach(d=>{
@@ -311,13 +347,14 @@ body.vr .eyeExit{display:block}
    }catch(e){status.textContent='起動できません';if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}alert('カメラを開始できませんでした。\\n'+e.message+'\\nSafariのカメラ許可とHTTPS接続を確認してください。');}
  }
  function stop(){
+   stopHandDetection();
    attitude={pitch:0,roll:0,ready:false};heading={degrees:null,ready:false};renderFrames=0;renderFps=0;renderFpsStart=0;
    if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;cancelAnimationFrame(raf);video.srcObject=null;detectOn=false;detectionRequested=false;detectionBusy=false;detections=[];drawOverlays();if(worker){worker.postMessage({type:'close'});worker.terminate();worker=null;}
    gls.forEach(x=>{const lose=x.gl.getExtension('WEBGL_lose_context');if(lose)lose.loseContext();});gls=[];
    document.getElementById('start').disabled=false;document.getElementById('stop').disabled=true;detectButton.disabled=true;detectButton.textContent='物体認識 ON';empty.classList.remove('hidden');status.textContent='停止中';detectStatus.textContent='物体認識 OFF';
  }
- function enterVr(){document.body.classList.add('vr');document.getElementById('vr').textContent='設定に戻る';resize();}
- function exitVr(){document.body.classList.remove('vr');document.getElementById('vr').textContent='VR表示';resize();}
+ function enterVr(){document.body.classList.add('vr');document.getElementById('vr').textContent='設定に戻る';startHandDetection();resize();}
+ function exitVr(){document.body.classList.remove('vr');document.getElementById('vr').textContent='VR表示';stopHandDetection();drawOverlays();resize();}
  document.getElementById('start').addEventListener('click',start);
  document.getElementById('stop').addEventListener('click',stop);
  document.getElementById('vr').addEventListener('click',()=>document.body.classList.contains('vr')?exitVr():enterVr());
