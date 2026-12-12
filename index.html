@@ -88,7 +88,7 @@ body.vr .eyeExit{display:block}
  const cameraInfoResult=document.getElementById('cameraInfoResult');
  let stream=null,raf=0,gls=[],worker=null,detectOn=false,detectionBusy=false,detectionRequested=false;
  let ultraCameraId=null,mainCameraId=null,activeLens="main",cameraSwitchRequest=0,pendingLens=null;
- let handDetector=null,handScriptLoading=false,handVisible=false,handBusy=false,handLastAt=0,handPointer={x:.5,y:.5,active:false},handPinching=false,handLastAction=0,handMenuVisible=false,handMenuConfirmCount=0;
+ let handDetector=null,handScriptLoading=false,handVisible=false,handBusy=false,handLastAt=0,handPointer={x:.5,y:.5,active:false},handPinching=false,handLastAction=0,handMenuVisible=false,handMenuConfirmCount=0,handMenuFirstPinchAt=0;
  let detections=[],lastDetectAt=0,detectFrames=0,detectFps=0,fpsStart=0,motionHandler=null;
  let attitude={pitch:0,roll:0,ready:false},heading={degrees:null,ready:false},renderFrames=0,renderFps=0,renderFpsStart=0;
  const controls={dist:document.getElementById('dist'),zoom:document.getElementById('zoom'),center:document.getElementById('center'),bright:document.getElementById('bright')};
@@ -390,8 +390,17 @@ body.vr .eyeExit{display:block}
    if(pinching&&!handPinching&&now-handLastAction>450){
      handLastAction=now;
      if(!handMenuVisible){
-       handMenuConfirmCount++;
-       if(handMenuConfirmCount>=2){handMenuVisible=true;handMenuConfirmCount=0;}
+       if(handMenuConfirmCount===0||now-handMenuFirstPinchAt>4000){
+         handMenuConfirmCount=1;
+         handMenuFirstPinchAt=now;
+       }else{
+         handMenuConfirmCount++;
+         if(handMenuConfirmCount>=2){
+           handMenuVisible=true;
+           handMenuConfirmCount=0;
+           handMenuFirstPinchAt=0;
+         }
+       }
      }else performHandSelection(handPointer.x,handPointer.y);
    }
    handPinching=pinching;
@@ -424,7 +433,7 @@ body.vr .eyeExit{display:block}
        detector.onResults(results=>{
          const hands=results.multiHandLandmarks||[];
          handVisible=hands.length>0;
-         if(handVisible)processHandGestures(hands[0]);else{handPointer.active=false;handPinching=false;handMenuVisible=false;handMenuConfirmCount=0;}
+         if(handVisible)processHandGestures(hands[0]);else{handPointer.active=false;handPinching=false;handMenuVisible=false;handMenuConfirmCount=0;handMenuFirstPinchAt=0;}
          drawOverlays();
        });
        await detector.initialize();
