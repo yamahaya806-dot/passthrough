@@ -402,7 +402,7 @@ body.vr .eyeExit{display:block}
    const now=performance.now();
    if(pinching&&!pinchWasActive&&now-lastHandAction>650){
      // Match the pointer against the menu in normalized source coordinates.
-     const pointerX=tip.x*videoCanvases[0].width,pointerY=tip.y*videoCanvases[0].height;
+     const pointer=sourceToScreen(tip.x,tip.y,0),pointerX=pointer.x,pointerY=pointer.y;
      const w=videoCanvases[0].width,h=videoCanvases[0].height;
      const panelW=Math.min(w*.78,330),btnH=Math.max(29,h*.052),gap=7,panelX=(w-panelW)/2,panelY=h*.60,pad=10;
      const items=handMenuItems(),cols=2;
