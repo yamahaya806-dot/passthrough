@@ -81,7 +81,7 @@ body.vr .eyeExit{display:block}
  const detectButton=document.getElementById('detect');
  let stream=null,raf=0,gls=[],worker=null,detectOn=false,detectionBusy=false,detectionRequested=false;
  let detections=[],lastDetectAt=0,detectFrames=0,detectFps=0,fpsStart=0,motionHandler=null;
- let attitude={pitch:0,roll:0,ready:false},renderFrames=0,renderFps=0,renderFpsStart=0;
+ let attitude={pitch:0,roll:0,ready:false},heading={degrees:null,ready:false},renderFrames=0,renderFps=0,renderFpsStart=0;
  const controls={dist:document.getElementById('dist'),zoom:document.getElementById('zoom'),center:document.getElementById('center'),bright:document.getElementById('bright')};
  const outputs={dist:document.getElementById('distOut'),zoom:document.getElementById('zoomOut'),center:document.getElementById('centerOut'),bright:document.getElementById('brightOut')};
  Object.keys(controls).forEach(k=>controls[k].addEventListener('input',()=>outputs[k].value=Number(controls[k].value).toFixed(2)));
@@ -147,6 +147,26 @@ body.vr .eyeExit{display:block}
    const a=rollForHud*Math.PI/180;
    const visibleDegrees=45;
    const halfView=visibleDegrees*pxPerDegree;
+
+   // Compact heading tape at the top of each eye.
+   if(heading.ready){
+     const hdg=heading.degrees;
+     const cardinal=['N','NE','E','SE','S','SW','W','NW'];
+     const topY=pad+font*.8,step=scale*.105;
+     ctx.save();ctx.font=`600 ${font}px ui-monospace, monospace`;
+     ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=green;ctx.strokeStyle=green;
+     ctx.fillText('HDG '+String(Math.round(hdg)%360).padStart(3,'0')+'°',cx,topY);
+     for(let offset=-3;offset<=3;offset++){
+       const rel=offset*15;
+       const x=cx+offset*step;
+       const mark=((Math.round((hdg+rel)/45)%8)+8)%8;
+       const major=Math.abs(rel)%45===0;
+       ctx.beginPath();ctx.moveTo(x,topY+font*.95);ctx.lineTo(x,topY+font*(major?1.75:1.4));ctx.lineWidth=major?1.5:1;ctx.stroke();
+       if(major)ctx.fillText(cardinal[mark],x,topY+font*2.5);
+     }
+     ctx.beginPath();ctx.moveTo(cx,topY+font*.75);ctx.lineTo(cx-font*.55,topY+font*1.45);ctx.lineTo(cx+font*.55,topY+font*1.45);ctx.closePath();ctx.stroke();
+     ctx.restore();
+   }
 
    // Telemetry remains close to the aircraft reference marker.
    ctx.save();ctx.font=`600 ${font}px ui-monospace, monospace`;
@@ -260,7 +280,7 @@ body.vr .eyeExit{display:block}
    }catch(e){status.textContent='起動できません';if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}alert('カメラを開始できませんでした。\\n'+e.message+'\\nSafariのカメラ許可とHTTPS接続を確認してください。');}
  }
  function stop(){
-   attitude={pitch:0,roll:0,ready:false};renderFrames=0;renderFps=0;renderFpsStart=0;
+   attitude={pitch:0,roll:0,ready:false};heading={degrees:null,ready:false};renderFrames=0;renderFps=0;renderFpsStart=0;
    if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;cancelAnimationFrame(raf);video.srcObject=null;detectOn=false;detectionRequested=false;detectionBusy=false;detections=[];drawOverlays();if(worker){worker.postMessage({type:'close'});worker.terminate();worker=null;}
    gls.forEach(x=>{const lose=x.gl.getExtension('WEBGL_lose_context');if(lose)lose.loseContext();});gls=[];
    document.getElementById('start').disabled=false;document.getElementById('stop').disabled=true;detectButton.disabled=true;detectButton.textContent='物体認識 ON';empty.classList.remove('hidden');status.textContent='停止中';detectStatus.textContent='物体認識 OFF';
@@ -298,10 +318,16 @@ body.vr .eyeExit{display:block}
      motionHandler=e=>{
        if(e.beta===null||e.gamma===null)return;
        const a=((screen.orientation&&screen.orientation.angle)||window.orientation||0);
+       // iOS Safari exposes a calibrated compass heading; other browsers may only expose absolute alpha.
+       if(typeof e.webkitCompassHeading==='number'&&Number.isFinite(e.webkitCompassHeading)){
+         heading.degrees=((e.webkitCompassHeading%360)+360)%360;heading.ready=true;
+       }else if(e.absolute&&typeof e.alpha==='number'&&Number.isFinite(e.alpha)){
+         heading.degrees=((360-e.alpha)%360+360)%360;heading.ready=true;
+       }
        if(a===90){const rawPitch=e.gamma-90;const belowHorizon=rawPitch<=-90;attitude.pitch=belowHorizon?-rawPitch-180:-rawPitch;attitude.roll=belowHorizon?e.beta:-e.beta;}
        else if(a===-90||a===270){attitude.pitch=90-e.gamma;attitude.roll=e.beta;}
        else{attitude.pitch=e.beta-90;attitude.roll=e.gamma;}
-       attitude.ready=true;sensor.textContent='姿勢センサー OK';drawOverlays();
+       attitude.ready=true;sensor.textContent=heading.ready?'姿勢・方位センサー OK':'姿勢センサー OK（方位待機）';drawOverlays();
      };
      window.addEventListener('deviceorientation',motionHandler);sensor.textContent='許可済み・姿勢取得中';
    }catch(e){sensor.textContent='センサー利用不可';alert('モーションセンサーを利用できません: '+e.message);}
