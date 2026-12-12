@@ -294,7 +294,7 @@ body.vr .eyeExit{display:block}
      motionHandler=e=>{
        if(e.beta===null||e.gamma===null)return;
        const a=((screen.orientation&&screen.orientation.angle)||window.orientation||0);
-       if(a===90){attitude.pitch=e.gamma-90;attitude.roll=-e.beta;}
+       if(a===90){const rawPitch=e.gamma-90;attitude.pitch=rawPitch<=-90?-rawPitch-180:rawPitch;attitude.roll=-e.beta;}
        else if(a===-90||a===270){attitude.pitch=90-e.gamma;attitude.roll=e.beta;}
        else{attitude.pitch=e.beta-90;attitude.roll=e.gamma;}
        attitude.ready=true;sensor.textContent='姿勢センサー OK';drawOverlays();
