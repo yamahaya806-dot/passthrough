@@ -83,7 +83,7 @@ body.vr .eyeExit{display:block}
  const sensor=document.getElementById('sensor'),detectStatus=document.getElementById('detectStatus');
  const detectButton=document.getElementById('detect');
  let stream=null,raf=0,gls=[],worker=null,detectOn=false,detectionBusy=false,detectionRequested=false;
- let handDetector=null,handScriptLoading=false,handVisible=false,handBusy=false,handLastAt=0;
+ let handDetector=null,handScriptLoading=false,handVisible=false,handBusy=false,handLastAt=0,handPointer={x:.5,y:.5,active:false},handPinching=false,handLastAction=0;
  let detections=[],lastDetectAt=0,detectFrames=0,detectFps=0,fpsStart=0,motionHandler=null;
  let attitude={pitch:0,roll:0,ready:false},heading={degrees:null,ready:false},renderFrames=0,renderFps=0,renderFpsStart=0;
  const controls={dist:document.getElementById('dist'),zoom:document.getElementById('zoom'),center:document.getElementById('center'),bright:document.getElementById('bright')};
@@ -267,14 +267,67 @@ body.vr .eyeExit{display:block}
    ctx.fillText((attitude.ready?'IMU OK':'IMU WAIT')+' | '+(detectOn?'OBJECT TRACK':'OBJECT STBY'),cx,h-pad);
    ctx.restore();
  }
+ function handMenuItems(){
+   return [
+     {id:'zoomIn',label:'ZOOM +',sub:'拡大'},
+     {id:'zoomOut',label:'ZOOM −',sub:'縮小'},
+     {id:'object',label:detectOn?'OBJECT OFF':'OBJECT ON',sub:'物体認識'},
+     {id:'mode',label:['NORMAL','GRAY','EDGE'][Number(analysisMode.value)]||'NORMAL',sub:'モード切替'}
+   ];
+ }
  function drawHandMenu(ctx,w,h){
-   const panelW=Math.min(w*.72,260),panelH=82,x=(w-panelW)/2,y=h*.66;
-   ctx.save();ctx.fillStyle='rgba(5,12,18,.46)';ctx.strokeStyle='rgba(120,242,198,.72)';ctx.lineWidth=1.5;
-   const r=12;ctx.beginPath();ctx.roundRect(x,y,panelW,panelH,r);ctx.fill();ctx.stroke();
-   ctx.fillStyle='#78f2c6';ctx.font=`600 ${Math.max(12,w/34)}px -apple-system,sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';
-   ctx.fillText('HAND MENU',w/2,y+panelH*.32);
-   ctx.fillStyle='#edf3fa';ctx.font=`${Math.max(10,w/42)}px -apple-system,sans-serif`;
-   ctx.fillText('手を認識中',w/2,y+panelH*.68);ctx.restore();
+   const panelW=Math.min(w*.92,360),panelH=Math.min(h*.24,150),x=(w-panelW)/2,y=h*.61;
+   const gap=7,cellW=(panelW-gap*3)/2,cellH=(panelH-gap*3)/2;
+   ctx.save();ctx.fillStyle='rgba(5,12,18,.58)';ctx.strokeStyle='rgba(120,242,198,.8)';ctx.lineWidth=1.5;
+   ctx.beginPath();ctx.roundRect(x,y,panelW,panelH,12);ctx.fill();ctx.stroke();
+   ctx.textAlign='center';ctx.textBaseline='middle';
+   handMenuItems().forEach((item,index)=>{
+     const col=index%2,row=Math.floor(index/2),bx=x+gap+col*(cellW+gap),by=y+gap+row*(cellH+gap);
+     const hover=handPointer.active&&handPointer.x*w>=bx&&handPointer.x*w<=bx+cellW&&handPointer.y*h>=by&&handPointer.y*h<=by+cellH;
+     ctx.fillStyle=hover?'rgba(120,242,198,.36)':'rgba(255,255,255,.07)';
+     ctx.strokeStyle=hover?'#78f2c6':'rgba(180,205,220,.35)';
+     ctx.beginPath();ctx.roundRect(bx,by,cellW,cellH,8);ctx.fill();ctx.stroke();
+     ctx.fillStyle=hover?'#baffed':'#78f2c6';ctx.font='600 '+Math.max(10,w/42)+'px -apple-system,sans-serif';
+     ctx.fillText(item.label,bx+cellW/2,by+cellH*.40);
+     ctx.fillStyle='#edf3fa';ctx.font=Math.max(9,w/52)+'px -apple-system,sans-serif';
+     ctx.fillText(item.sub,bx+cellW/2,by+cellH*.73);
+   });
+   ctx.restore();
+ }
+ function drawHandPointer(ctx,w,h){
+   if(!handPointer.active)return;
+   const x=handPointer.x*w,y=handPointer.y*h;
+   ctx.save();ctx.strokeStyle=handPinching?'#ffcf70':'#78f2c6';ctx.fillStyle=handPinching?'#ffcf70':'#78f2c6';
+   ctx.lineWidth=Math.max(2,w/240);ctx.beginPath();ctx.arc(x,y,Math.max(7,w/75),0,Math.PI*2);ctx.stroke();
+   ctx.beginPath();ctx.arc(x,y,Math.max(2,w/210),0,Math.PI*2);ctx.fill();
+   ctx.restore();
+ }
+ function performHandSelection(nx,ny){
+   const w=overlayCanvases[0].width,h=overlayCanvases[0].height;
+   const panelW=Math.min(w*.92,360),panelH=Math.min(h*.24,150),x=(w-panelW)/2,y=h*.61;
+   const gap=7,cellW=(panelW-gap*3)/2,cellH=(panelH-gap*3)/2;
+   const px=nx*w,py=ny*h;
+   if(px<x+gap||px>x+panelW-gap||py<y+gap||py>y+panelH-gap)return;
+   const col=px<x+gap+cellW?0:1,row=py<y+gap+cellH?0:1,index=row*2+col;
+   if(index===0){controls.zoom.value=String(Math.min(1.5,+controls.zoom.value+.1));outputs.zoom.value=(+controls.zoom.value).toFixed(2);}
+   else if(index===1){controls.zoom.value=String(Math.max(.75,+controls.zoom.value-.1));outputs.zoom.value=(+controls.zoom.value).toFixed(2);}
+   else if(index===2){detectButton.click();}
+   else if(index===3){analysisMode.value=String((Number(analysisMode.value)+1)%3);edgeThresholdWrap.classList.toggle('hidden',analysisMode.value!=='2');}
+   drawOverlays();
+ }
+ function processHandGestures(landmarks){
+   if(!landmarks||landmarks.length<21){handPointer.active=false;handPinching=false;return;}
+   const wrist=landmarks[0],indexTip=landmarks[8],indexPip=landmarks[6],middleTip=landmarks[12],middlePip=landmarks[10];
+   const indexExtended=Math.hypot(indexTip.x-wrist.x,indexTip.y-wrist.y)>Math.hypot(indexPip.x-wrist.x,indexPip.y-wrist.y)*1.12;
+   const middleExtended=Math.hypot(middleTip.x-wrist.x,middleTip.y-wrist.y)>Math.hypot(middlePip.x-wrist.x,middlePip.y-wrist.y)*1.10;
+   handPointer={x:indexTip.x,y:indexTip.y,active:indexExtended&&!middleExtended};
+   const thumbTip=landmarks[4],pinchDistance=Math.hypot(thumbTip.x-indexTip.x,thumbTip.y-indexTip.y);
+   const pinching=pinchDistance<.055;
+   const now=performance.now();
+   if(pinching&&!handPinching&&handPointer.active&&now-handLastAction>450){
+     handLastAction=now;performHandSelection(handPointer.x,handPointer.y);
+   }
+   handPinching=pinching;
  }
  function isOpenPalm(landmarks){
    if(!landmarks||landmarks.length<21)return false;
@@ -303,7 +356,8 @@ body.vr .eyeExit{display:block}
        detector.setOptions({maxNumHands:1,modelComplexity:0,minDetectionConfidence:.5,minTrackingConfidence:.5});
        detector.onResults(results=>{
          const hands=results.multiHandLandmarks||[];
-         handVisible=hands.some(isOpenPalm);
+         handVisible=hands.length>0;
+         if(handVisible)processHandGestures(hands[0]);else{handPointer.active=false;handPinching=false;}
          drawOverlays();
        });
        await detector.initialize();
@@ -323,7 +377,7 @@ body.vr .eyeExit{display:block}
  }
  function stopHandDetection(){
    if(handDetector){try{handDetector.close();}catch(e){}}
-   handDetector=null;handBusy=false;handVisible=false;handLastAt=0;handScriptLoading=false;
+   handDetector=null;handBusy=false;handVisible=false;handLastAt=0;handScriptLoading=false;handPointer={x:.5,y:.5,active:false};handPinching=false;
    drawOverlays();
  }
  function drawOverlays(){
@@ -331,7 +385,7 @@ body.vr .eyeExit{display:block}
      const ctx=canvas.getContext('2d');if(!ctx)return;const w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);
      const eyeCenter=+controls.center.value*(i===0?1:-1);
      ctx.save();ctx.translate(-eyeCenter*(+controls.zoom.value)*w,0);drawAttitudeHud(ctx,w,h);ctx.restore();
-     if(handVisible&&document.body.classList.contains('vr'))drawHandMenu(ctx,w,h);
+     if(handVisible&&document.body.classList.contains('vr')){drawHandMenu(ctx,w,h);drawHandPointer(ctx,w,h);}
      if(!detectOn||!detections.length||!video.videoWidth)return;
      ctx.lineWidth=Math.max(2,w/300);ctx.font=`600 ${Math.max(12,w/38)}px -apple-system, sans-serif`;
      detections.forEach(d=>{
