@@ -68,7 +68,7 @@ body.vr .eyeExit{display:block}
     <label>左右の中心調整 <output id="centerOut">0</output><input id="center" type="range" min="-0.15" max="0.15" step="0.005" value="0"></label>
     <label>明るさ <output id="brightOut">1.00</output><input id="bright" type="range" min="0.5" max="1.8" step="0.05" value="1"></label>
     <label>認識FPS上限 <output id="detectFpsOut">5</output> FPS<input id="detectFpsLimit" type="range" min="2" max="10" step="1" value="5"></label>
-    <label>映像解析モード<select id="analysisMode"><option value="0">通常</option><option value="1">グレースケール</option><option value="2">エッジ検出</option></select></label>
+    <label>映像解析モード<select id="analysisMode"><option value="0">通常</option><option value="1">グレースケール</option><option value="2">モノクロ輪郭強調</option><option value="3">カラー輪郭強調</option></select></label>
     <label id="edgeThresholdWrap" class="hidden">エッジ検出しきい値 <output id="edgeThresholdOut">0.18</output><input id="edgeThreshold" type="range" min="0.05" max="0.60" step="0.01" value="0.18"></label>
   </div>
   <p class="note" id="warning">試作版です。左右同一映像の簡易パススルーで、真の立体視・6DoFには対応しません。映像遅延があるため、装着したまま歩かず着席して試してください。</p>
@@ -141,7 +141,7 @@ body.vr .eyeExit{display:block}
  const edgeThreshold=document.getElementById('edgeThreshold');
  const edgeThresholdOut=document.getElementById('edgeThresholdOut');
  const edgeThresholdWrap=document.getElementById('edgeThresholdWrap');
- analysisMode.addEventListener('change',()=>{edgeThresholdWrap.classList.toggle('hidden',analysisMode.value!=='2');});
+ analysisMode.addEventListener('change',()=>{edgeThresholdWrap.classList.toggle('hidden',analysisMode.value!=='2'&&analysisMode.value!=='3');});
  edgeThreshold.addEventListener('input',()=>{edgeThresholdOut.value=Number(edgeThreshold.value).toFixed(2);});
 
  const vertex=`attribute vec2 p; varying vec2 uv; void main(){uv=(p+1.0)*0.5;gl_Position=vec4(p,0.,1.);}`;
@@ -163,7 +163,12 @@ body.vr .eyeExit{display:block}
        float gy=-tl-2.0*tc-tr+bl+2.0*bc+br;
        float edge=length(vec2(gx,gy));
        float line=step(edgeThreshold,edge);
-       gl_FragColor=vec4(vec3(line),1.0);
+       if(analysisMode<2.5){gl_FragColor=vec4(vec3(line),1.0);}
+       else{
+         vec3 base=clamp(rgb*bright,0.0,1.0);
+         vec3 contour=vec3(1.0,0.38,0.06);
+         gl_FragColor=vec4(mix(base,contour,line*0.88),1.0);
+       }
      }
    }
  }`;
