@@ -306,7 +306,7 @@ body.vr .eyeExit{display:block}
    const w=overlayCanvases[0].width,h=overlayCanvases[0].height;
    const panelW=Math.min(w*.92,360),panelH=Math.min(h*.30,190),x=(w-panelW)/2,y=(h-panelH)/2;
    const gap=7,cellW=(panelW-gap*3)/2,cellH=(panelH-gap*3)/2;
-   const px=nx*w,py=ny*h;
+   const eyeCenter=+controls.center.value;\n   const px=nx*w-eyeCenter*(+controls.zoom.value)*w,py=ny*h;
    if(px<x+gap||px>x+panelW-gap||py<y+gap||py>y+panelH-gap)return;
    const col=px<x+gap+cellW?0:1,row=py<y+gap+cellH?0:1,index=row*2+col;
    if(index===0){controls.zoom.value=String(Math.min(1.5,+controls.zoom.value+.1));outputs.zoom.value=(+controls.zoom.value).toFixed(2);}
@@ -385,7 +385,7 @@ body.vr .eyeExit{display:block}
      const ctx=canvas.getContext('2d');if(!ctx)return;const w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);
      const eyeCenter=+controls.center.value*(i===0?1:-1);
      ctx.save();ctx.translate(-eyeCenter*(+controls.zoom.value)*w,0);drawAttitudeHud(ctx,w,h);ctx.restore();
-     if(handVisible&&document.body.classList.contains('vr')){drawHandMenu(ctx,w,h);drawHandPointer(ctx,w,h);}
+     if(handVisible&&document.body.classList.contains('vr')){ctx.save();ctx.translate(-eyeCenter*(+controls.zoom.value)*w,0);drawHandMenu(ctx,w,h);drawHandPointer(ctx,w,h);ctx.restore();}
      if(!detectOn||!detections.length||!video.videoWidth)return;
      ctx.lineWidth=Math.max(2,w/300);ctx.font=`600 ${Math.max(12,w/38)}px -apple-system, sans-serif`;
      detections.forEach(d=>{
