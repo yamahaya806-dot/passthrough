@@ -137,54 +137,78 @@ body.vr .eyeExit{display:block}
  }
  function drawAttitudeHud(ctx,w,h){
    const scale=Math.min(w,h),cx=w/2,cy=h/2;
-   const green='#78f2c6',dim='#78f2c688';
-   const radius=scale*.27,pxPerDegree=scale*.00165;
-   const pitchShift=attitude.pitch*pxPerDegree;
+   const green='#78f2c6';
+   const radius=scale*.27,pxPerDegree=scale*.0032;
    const pad=Math.max(7,scale/45),font=Math.max(8,scale/48);
-   // Compact telemetry is placed close to the aircraft marker.
+   const pitch=attitude.ready?attitude.pitch:0;
+   // A pitch ladder is symmetric every 180 degrees. Folding only the drawing
+   // angle keeps the tape upright when the sensor roll crosses +/-180 degrees.
+   const rollForHud=((attitude.roll+90)%180+180)%180-90;
+   const a=rollForHud*Math.PI/180;
+   const halfView=scale*.40;
+   const visibleDegrees=halfView/pxPerDegree;
+
+   // Telemetry remains close to the aircraft reference marker.
    ctx.save();ctx.font=`600 ${font}px ui-monospace, monospace`;
    ctx.fillStyle=green;ctx.textBaseline='middle';ctx.textAlign='left';
    ctx.fillText('CAM '+renderFps.toFixed(0),cx-radius*.95,cy+scale*.055);
    ctx.fillText('DET '+(detectOn?detectFps.toFixed(1):'--'),cx-radius*.95,cy+scale*.085);
    ctx.textAlign='right';
-   ctx.fillText('P '+(attitude.ready?attitude.pitch.toFixed(1):'--')+'°',cx+radius*.95,cy+scale*.055);
-   ctx.fillText('R '+(attitude.ready?attitude.roll.toFixed(1):'--')+'°',cx+radius*.95,cy+scale*.085);
+   const pitchText=attitude.ready?(pitch>0?'+':'')+pitch.toFixed(1)+'°':'--';
+   const rollText=attitude.ready?(attitude.roll>0?'+':'')+attitude.roll.toFixed(1)+'°':'--';
+   ctx.fillText('P '+pitchText,cx+radius*.95,cy+scale*.055);
+   ctx.fillText('R '+rollText,cx+radius*.95,cy+scale*.085);
    ctx.restore();
 
-   // Wide rectangular viewport: keeps the lower scale readable at large pitch angles.
+   // Scrolling pitch tape: tick positions move continuously with measured pitch.
+   // Values are absolute pitch angles, not fixed labels detached from the scale.
    ctx.save();
-   ctx.beginPath();ctx.rect(cx-radius*1.45,cy-scale*.43,radius*2.9,scale*.86);ctx.clip();
-   ctx.translate(cx,cy-pitchShift);
-   ctx.rotate(-attitude.roll*Math.PI/180);
-   ctx.strokeStyle=green;ctx.fillStyle=green;ctx.lineWidth=Math.max(1,scale/330);
-   for(let deg=-90;deg<=90;deg+=10){
-     if(deg===0)continue;
-     const y=-deg*pxPerDegree;
-     const major=deg%30===0,len=major?radius*.32:radius*.19;
-     ctx.beginPath();ctx.moveTo(-len,y);ctx.lineTo(-len*.35,y);ctx.moveTo(len*.35,y);ctx.lineTo(len,y);ctx.stroke();
+   ctx.beginPath();ctx.rect(cx-radius*1.45,cy-halfView,radius*2.9,halfView*2);ctx.clip();
+   ctx.translate(cx,cy);
+   ctx.rotate(-rollForHud*Math.PI/180);
+   ctx.strokeStyle=green;ctx.fillStyle=green;ctx.lineWidth=Math.max(1,scale/360);
+   const firstTick=Math.max(-180,Math.ceil((pitch-visibleDegrees)/5)*5);
+   const lastTick=Math.min(180,Math.floor((pitch+visibleDegrees)/5)*5);
+   for(let deg=firstTick;deg<=lastTick;deg+=5){
+     const y=-(deg-pitch)*pxPerDegree;
+     const major=deg%10===0,heavy=deg%30===0;
+     const len=heavy?radius*.34:(major?radius*.25:radius*.13);
+     ctx.beginPath();
+     ctx.moveTo(-len,y);ctx.lineTo(-len*.28,y);
+     ctx.moveTo(len*.28,y);ctx.lineTo(len,y);
+     ctx.stroke();
    }
-   ctx.beginPath();ctx.moveTo(-radius*.9,0);ctx.lineTo(-radius*.22,0);ctx.moveTo(radius*.22,0);ctx.lineTo(radius*.9,0);ctx.stroke();
+   // Fixed aircraft reference line.
+   ctx.beginPath();ctx.moveTo(-radius*.92,0);ctx.lineTo(-radius*.22,0);
+   ctx.moveTo(radius*.22,0);ctx.lineTo(radius*.92,0);ctx.stroke();
    ctx.restore();
 
-   // Upright scale labels use the same pitch/roll transform as the ladder.
-   ctx.save();ctx.fillStyle=green;ctx.font=`600 ${font}px ui-monospace, monospace`;ctx.textAlign='center';ctx.textBaseline='middle';
-   const a=attitude.roll*Math.PI/180;
-   for(let deg=-90;deg<=90;deg+=10){
-     if(deg===0)continue;
-     const y=-deg*pxPerDegree;
+   // Keep labels upright, but place them using exactly the same rotated coordinates as the ticks.
+   ctx.save();ctx.fillStyle=green;ctx.font=`600 ${font}px ui-monospace, monospace`;
+   ctx.textAlign='center';ctx.textBaseline='middle';
+   for(let deg=firstTick;deg<=lastTick;deg+=5){
+     if(deg%10!==0)continue;
+     const y=-(deg-pitch)*pxPerDegree;
      const xPos=cx+y*Math.sin(a);
-     const yPos=cy-pitchShift+y*Math.cos(a);
-     if(yPos<cy-scale*.425||yPos>cy+scale*.425)continue;
-     ctx.fillText(String(Math.abs(deg)),xPos,yPos);
+     const yPos=cy+y*Math.cos(a);
+     if(yPos<cy-halfView||yPos>cy+halfView)continue;
+     const label=deg>0?'+'+deg:(deg<0?'−'+Math.abs(deg):'0');
+     ctx.fillText(label,xPos,yPos);
    }
    ctx.restore();
 
-   // Fixed aircraft reference marker.
+   // Fixed aircraft marker.
    ctx.save();ctx.strokeStyle=green;ctx.lineWidth=Math.max(2,scale/180);
-   ctx.beginPath();ctx.moveTo(cx-radius*.28,cy);ctx.lineTo(cx-radius*.09,cy+scale*.012);ctx.lineTo(cx,cy+scale*.018);ctx.lineTo(cx+radius*.09,cy+scale*.012);ctx.lineTo(cx+radius*.28,cy);ctx.stroke();
-   ctx.beginPath();ctx.moveTo(cx,cy-scale*.035);ctx.lineTo(cx,cy-scale*.012);ctx.stroke();ctx.restore();
-   ctx.save();ctx.font=`600 ${font}px ui-monospace, monospace`;ctx.fillStyle=attitude.ready?green:'#ffc66d';ctx.textAlign='center';ctx.textBaseline='bottom';
-   ctx.fillText((attitude.ready?'IMU OK':'IMU WAIT')+' | '+(detectOn?'OBJECT TRACK':'OBJECT STBY'),cx,h-pad);ctx.restore();
+   ctx.beginPath();ctx.moveTo(cx-radius*.28,cy);ctx.lineTo(cx-radius*.09,cy+scale*.012);
+   ctx.lineTo(cx,cy+scale*.018);ctx.lineTo(cx+radius*.09,cy+scale*.012);
+   ctx.lineTo(cx+radius*.28,cy);ctx.stroke();
+   ctx.beginPath();ctx.moveTo(cx,cy-scale*.035);ctx.lineTo(cx,cy-scale*.012);ctx.stroke();
+   ctx.restore();
+
+   ctx.save();ctx.font=`600 ${font}px ui-monospace, monospace`;ctx.fillStyle=attitude.ready?green:'#ffc66d';
+   ctx.textAlign='center';ctx.textBaseline='bottom';
+   ctx.fillText((attitude.ready?'IMU OK':'IMU WAIT')+' | '+(detectOn?'OBJECT TRACK':'OBJECT STBY'),cx,h-pad);
+   ctx.restore();
  }
  function drawOverlays(){
    overlayCanvases.forEach((canvas,i)=>{
