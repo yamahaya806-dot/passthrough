@@ -196,7 +196,7 @@ body.vr .eyeExit{display:block}
      gl.useProgram(pr);gl.bindTexture(gl.TEXTURE_2D,tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
      try{gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,video);}catch(e){}
      const set=(n,v)=>gl.uniform1f(gl.getUniformLocation(pr,n),v);
-     set('k',vals.k);set('zoom',vals.zoom);set('center',vals.center*(i===0?1:-1));set('bright',vals.bright);set('aspect',videoCanvases[i].width/videoCanvases[i].height);
+     set('k',vals.k);set('zoom',vals.zoom);set('center',vals.center);set('bright',vals.bright);set('aspect',videoCanvases[i].width/videoCanvases[i].height);
      set('analysisMode',vals.analysisMode);set('edgeThreshold',vals.edgeThreshold);
      gl.uniform2f(gl.getUniformLocation(pr,'texelSize'),1/Math.max(1,video.videoWidth),1/Math.max(1,video.videoHeight));
      gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
@@ -206,7 +206,7 @@ body.vr .eyeExit{display:block}
  // 物体検出の結果座標を、レンズ歪み補正後の表示座標へ近似変換する。
  function sourceToScreen(nx,ny,eyeIndex){
    const aspect=videoCanvases[eyeIndex].width/videoCanvases[eyeIndex].height;
-   const k=+controls.dist.value,zoom=renderZoom(),center=+controls.center.value*(eyeIndex===0?1:-1);
+   const k=+controls.dist.value,zoom=renderZoom(),center=+controls.center.value;
    const sx=(nx-0.5-center)*zoom*aspect,sy=(0.5-ny)*zoom;
    let qx=sx,qy=sy;
    for(let j=0;j<5;j++){const f=1+k*(qx*qx+qy*qy);qx=sx/f;qy=sy/f;}
