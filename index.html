@@ -320,9 +320,9 @@ body.vr .eyeExit{display:block}
    const wrist=landmarks[0],indexTip=landmarks[8],indexPip=landmarks[6],middleTip=landmarks[12],middlePip=landmarks[10];
    const indexExtended=Math.hypot(indexTip.x-wrist.x,indexTip.y-wrist.y)>Math.hypot(indexPip.x-wrist.x,indexPip.y-wrist.y)*1.12;
    const middleExtended=Math.hypot(middleTip.x-wrist.x,middleTip.y-wrist.y)>Math.hypot(middlePip.x-wrist.x,middlePip.y-wrist.y)*1.10;
-   handPointer={x:indexTip.x,y:indexTip.y,active:indexExtended&&!middleExtended};
    const thumbTip=landmarks[4],pinchDistance=Math.hypot(thumbTip.x-indexTip.x,thumbTip.y-indexTip.y);
    const pinching=pinchDistance<.055;
+   handPointer={x:indexTip.x,y:indexTip.y,active:(indexExtended&&!middleExtended)||pinching};
    const now=performance.now();
    if(pinching&&!handPinching&&handPointer.active&&now-handLastAction>450){
      handLastAction=now;performHandSelection(handPointer.x,handPointer.y);
