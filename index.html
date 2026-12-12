@@ -107,7 +107,7 @@ body.vr .eyeExit{display:block}
  let handDetector=null,handScriptLoading=false,handVisible=false,handBusy=false,handLastAt=0,handPointer={x:.5,y:.5,active:false},handPinching=false,handLastAction=0,handMenuVisible=false,handMenuConfirmCount=0,handMenuFirstPinchAt=0;
  let detections=[],lastDetectAt=0,detectFrames=0,detectFps=0,fpsStart=0,motionHandler=null;
  let attitude={pitch:0,roll:0,ready:false},heading={degrees:null,ready:false},renderFrames=0,renderFps=0,renderFpsStart=0;
- let navMap=null,navMapLoading=false,navWatchId=null,navPosition=null,navDestination=null,navDestMarker=null,navCurrentMarker=null,navActive=false;
+ let navMap=null,navMapLoading=false,navWatchId=null,navPosition=null,navDestination=null,navDestMarker=null,navCurrentMarker=null,navActive=false,navAutoCentered=false;
  const controls={dist:document.getElementById('dist'),zoom:document.getElementById('zoom'),center:document.getElementById('center'),bright:document.getElementById('bright')};
  const outputs={dist:document.getElementById('distOut'),zoom:document.getElementById('zoomOut'),center:document.getElementById('centerOut'),bright:document.getElementById('brightOut')};
  const zoomSteps=[0.5,0.75,1,1.5,2,2.5,3,4,5,6,7,8,9,10];
@@ -286,7 +286,7 @@ body.vr .eyeExit{display:block}
    navWatchId=navigator.geolocation.watchPosition(pos=>{
      navPosition={lat:pos.coords.latitude,lng:pos.coords.longitude,accuracy:pos.coords.accuracy};
      const ll=[navPosition.lat,navPosition.lng];
-     if(navMap){if(navCurrentMarker)navCurrentMarker.setLatLng(ll);else navCurrentMarker=L.circleMarker(ll,{radius:7,color:'#176bff',fillColor:'#65a5ff',fillOpacity:.9}).addTo(navMap).bindPopup('現在地');}
+     if(navMap){if(navCurrentMarker)navCurrentMarker.setLatLng(ll);else navCurrentMarker=L.circleMarker(ll,{radius:7,color:'#176bff',fillColor:'#65a5ff',fillOpacity:.9}).addTo(navMap).bindPopup('現在地');if(!navAutoCentered){navMap.setView(ll,16);navAutoCentered=true;}}
      updateNavStatus();drawOverlays();
    },err=>{document.getElementById('navPickerStatus').textContent='位置情報を取得できません：'+err.message+'。Safariの位置情報許可を確認してください。';navWatchId=null;},{enableHighAccuracy:true,maximumAge:3000,timeout:15000});
  }
@@ -302,7 +302,7 @@ body.vr .eyeExit{display:block}
    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(navMap);
    navMap.on('click',e=>setNavDestination(e.latlng));
    if(navDestination)setNavDestination(navDestination);
-   if(navPosition){const ll=[navPosition.lat,navPosition.lng];navCurrentMarker=L.circleMarker(ll,{radius:7,color:'#176bff',fillColor:'#65a5ff',fillOpacity:.9}).addTo(navMap);}
+   if(navPosition){const ll=[navPosition.lat,navPosition.lng];navCurrentMarker=L.circleMarker(ll,{radius:7,color:'#176bff',fillColor:'#65a5ff',fillOpacity:.9}).addTo(navMap);if(!navAutoCentered){navMap.setView(ll,16);navAutoCentered=true;}}
    setTimeout(()=>navMap.invalidateSize(),150);
  }
  function openNavPicker(){
@@ -310,7 +310,7 @@ body.vr .eyeExit{display:block}
    if(navMap)setTimeout(()=>navMap.invalidateSize(),100);
    updateNavStatus();
  }
- function closeNavPicker(){document.getElementById('navPicker').classList.remove('open');}
+ function closeNavPicker(){document.getElementById('navPicker').classList.remove('open');if(!navActive&&navWatchId!==null&&navigator.geolocation){navigator.geolocation.clearWatch(navWatchId);navWatchId=null;}}
  document.getElementById('navOpen').addEventListener('click',openNavPicker);
  document.getElementById('navClose').addEventListener('click',closeNavPicker);
  document.getElementById('navLocate').addEventListener('click',()=>{startNavLocation();if(navPosition&&navMap)navMap.setView([navPosition.lat,navPosition.lng],17);});
@@ -614,7 +614,7 @@ body.vr .eyeExit{display:block}
  }
  function stop(){
    stopHandDetection();
-   if(navWatchId!==null&&navigator.geolocation){navigator.geolocation.clearWatch(navWatchId);navWatchId=null;}navPosition=null;navActive=false;
+   if(navWatchId!==null&&navigator.geolocation){navigator.geolocation.clearWatch(navWatchId);navWatchId=null;}navPosition=null;navActive=false;navAutoCentered=false;if(navCurrentMarker&&navMap){navMap.removeLayer(navCurrentMarker);navCurrentMarker=null;}
    attitude={pitch:0,roll:0,ready:false};heading={degrees:null,ready:false};renderFrames=0;renderFps=0;renderFpsStart=0;
    cameraSwitchRequest++;pendingLens=null;
    if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;cancelAnimationFrame(raf);video.srcObject=null;detectOn=false;detectionRequested=false;detectionBusy=false;detections=[];drawOverlays();if(worker){worker.postMessage({type:'close'});worker.terminate();worker=null;}
