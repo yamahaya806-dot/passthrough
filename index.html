@@ -108,6 +108,7 @@ body.vr .eyeExit{display:block}
  let detections=[],lastDetectAt=0,detectFrames=0,detectFps=0,fpsStart=0,motionHandler=null;
  let attitude={pitch:0,roll:0,ready:false},heading={degrees:null,ready:false},renderFrames=0,renderFps=0,renderFpsStart=0;
  let navMap=null,navMapLoading=false,navWatchId=null,navPosition=null,navDestination=null,navDestMarker=null,navCurrentMarker=null,navActive=false,navAutoCentered=false;
+ let navRouteLayer=null,navRouteCoordinates=[],navRouteSteps=[],navRouteDistance=0,navRouteDuration=0,navCurrentStep=0,navRouteLoading=false,navRouteError='';
  const controls={dist:document.getElementById('dist'),zoom:document.getElementById('zoom'),center:document.getElementById('center'),bright:document.getElementById('bright')};
  const outputs={dist:document.getElementById('distOut'),zoom:document.getElementById('zoomOut'),center:document.getElementById('centerOut'),bright:document.getElementById('brightOut')};
  const zoomSteps=[0.5,0.75,1,1.5,2,2.5,3,4,5,6,7,8,9,10];
@@ -241,6 +242,17 @@ body.vr .eyeExit{display:block}
    const bearing=navPosition?bearingBetween(navPosition.lat,navPosition.lng,navDestination.lat,navDestination.lng):null;
    ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';
    ctx.fillStyle='#ffe08a';ctx.strokeStyle='#ffe08a';ctx.lineWidth=Math.max(2,scale/180);
+   if(navRouteSteps.length){
+     const step=navRouteSteps[Math.min(navCurrentStep,navRouteSteps.length-1)];
+     const turnDistance=navPosition?distanceBetween(navPosition.lat,navPosition.lng,step.location[1],step.location[0]):null;
+     ctx.font=`700 ${Math.max(13,scale/27)}px -apple-system,sans-serif`;
+     ctx.fillText(step.instruction,cx,cy+scale*.23);
+     ctx.font=`600 ${Math.max(11,scale/36)}px ui-monospace,monospace`;
+     ctx.fillText(turnDistance===null?'次の案内 --':turnDistance<1000?`次の案内まで ${Math.round(turnDistance)} m`:`次の案内まで ${(turnDistance/1000).toFixed(1)} km`,cx,cy+scale*.28);
+     ctx.font=`500 ${Math.max(10,scale/43)}px -apple-system,sans-serif`;
+     ctx.fillText(`徒歩ルート ${(navRouteDistance/1000).toFixed(2)} km`,cx,cy+scale*.34);
+     ctx.restore();return;
+   }
    if(bearing!==null&&heading.ready){
      const relative=((bearing-heading.degrees+540)%360)-180;
      const angle=relative*Math.PI/180;
@@ -278,6 +290,8 @@ body.vr .eyeExit{display:block}
  function setNavDestination(latlng){
    navDestination={lat:latlng.lat,lng:latlng.lng};
    if(navMap){if(navDestMarker)navDestMarker.setLatLng(latlng);else navDestMarker=L.marker(latlng).addTo(navMap);navDestMarker.bindPopup('目的地').openPopup();}
+   if(navRouteLayer&&navMap){navMap.removeLayer(navRouteLayer);navRouteLayer=null;}
+   navRouteCoordinates=[];navRouteSteps=[];navRouteDistance=0;navCurrentStep=0;navActive=false;
    updateNavStatus();drawOverlays();
  }
  let navLocationPending=false;
@@ -289,7 +303,7 @@ body.vr .eyeExit{display:block}
      else navCurrentMarker=L.circleMarker(ll,{radius:7,color:'#176bff',fillColor:'#65a5ff',fillOpacity:.9}).addTo(navMap).bindPopup('現在地');
      if(!navAutoCentered){navMap.setView(ll,16);navAutoCentered=true;}
    }
-   updateNavStatus();drawOverlays();
+   updateNavStatus();updateNavRouteProgress();drawOverlays();
  }
  function navLocationError(err){
    const reasons={1:'位置情報の利用が拒否されています。iPhoneの「設定」→「プライバシーとセキュリティ」→「位置情報サービス」とSafariのWebサイト設定を確認してください。',2:'現在地を特定できません。屋外や窓際など、GPSを受信しやすい場所で再試行してください。',3:'位置情報の取得がタイムアウトしました。もう一度「現在地へ移動」を押してください。'};
@@ -326,7 +340,63 @@ body.vr .eyeExit{display:block}
    navMap.on('click',e=>setNavDestination(e.latlng));
    if(navDestination)setNavDestination(navDestination);
    if(navPosition){const ll=[navPosition.lat,navPosition.lng];navCurrentMarker=L.circleMarker(ll,{radius:7,color:'#176bff',fillColor:'#65a5ff',fillOpacity:.9}).addTo(navMap);if(!navAutoCentered){navMap.setView(ll,16);navAutoCentered=true;}}
+   if(navRouteCoordinates.length)drawNavRouteOnMap();
    setTimeout(()=>navMap.invalidateSize(),150);
+ }
+ function routeInstruction(step){
+   const m=step.maneuver||{},type=m.type||'continue',mod=m.modifier||'';
+   if(type==='depart')return '出発してください';
+   if(type==='arrive')return '目的地に到着です';
+   if(type==='turn')return ({left:'左折',right:'右折','slight left':'左斜め前','slight right':'右斜め前','sharp left':'左へ大きく曲がる','sharp right':'右へ大きく曲がる','uturn':'Uターン'})[mod]||'曲がってください';
+   if(type==='roundabout'||type==='rotary')return 'ロータリーを進んでください';
+   if(type==='new name'||type==='continue')return 'そのまま直進してください';
+   if(type==='merge')return '合流してください';
+   if(type==='fork')return mod==='left'?'左方向へ進んでください':mod==='right'?'右方向へ進んでください':'分岐を進んでください';
+   return 'ルートに沿って進んでください';
+ }
+ function drawNavRouteOnMap(){
+   if(!navMap||!window.L||!navRouteCoordinates.length)return;
+   if(navRouteLayer)navMap.removeLayer(navRouteLayer);
+   navRouteLayer=L.geoJSON({type:'Feature',geometry:{type:'LineString',coordinates:navRouteCoordinates},properties:{}},{style:{color:'#176bff',weight:6,opacity:.88}}).addTo(navMap);
+   const bounds=navRouteLayer.getBounds();if(bounds.isValid())navMap.fitBounds(bounds,{padding:[24,24]});
+ }
+ function updateNavRouteProgress(){
+   if(!navPosition||!navRouteSteps.length)return;
+   let best=Infinity,bestIndex=navCurrentStep;
+   for(let i=navCurrentStep;i<navRouteSteps.length;i++){
+     const loc=navRouteSteps[i].location;
+     const d=distanceBetween(navPosition.lat,navPosition.lng,loc[1],loc[0]);
+     if(d<best){best=d;bestIndex=i;}
+     if(i>bestIndex+2)break;
+   }
+   navCurrentStep=Math.min(bestIndex,navRouteSteps.length-1);
+ }
+ async function calculateWalkingRoute(){
+   if(!navPosition||!navDestination){document.getElementById('navPickerStatus').textContent='現在地と目的地の両方が必要です。';return false;}
+   if(navRouteLoading)return false;
+   navRouteLoading=true;navRouteError='';
+   document.getElementById('navPickerStatus').textContent='徒歩ルートを検索中…';
+   const start=`${navPosition.lng},${navPosition.lat}`,end=`${navDestination.lng},${navDestination.lat}`;
+   try{
+     const url=`https://routing.openstreetmap.de/routed-foot/route/v1/driving/${start};${end}?overview=full&geometries=geojson&steps=true&alternatives=false`;
+     const response=await fetch(url);
+     if(!response.ok)throw Error('ルート検索サーバー応答 '+response.status);
+     const data=await response.json();
+     if(data.code!=='Ok'||!data.routes?.length)throw Error(data.message||'徒歩ルートが見つかりません');
+     const route=data.routes[0];
+     navRouteCoordinates=route.geometry.coordinates;
+     navRouteDistance=route.distance||0;navRouteDuration=route.duration||0;
+     navRouteSteps=(route.legs||[]).flatMap(leg=>leg.steps||[]).map(step=>({location:step.maneuver?.location||step.geometry?.coordinates?.[0],instruction:routeInstruction(step)})).filter(step=>Array.isArray(step.location));
+     navCurrentStep=0;
+     if(navRouteSteps.length&&navRouteSteps[navRouteSteps.length-1].instruction!=='目的地に到着です')navRouteSteps.push({location:[navDestination.lng,navDestination.lat],instruction:'目的地に到着です'});
+     if(navMap)drawNavRouteOnMap();
+     document.getElementById('navPickerStatus').textContent=`徒歩ルートを取得しました：${(navRouteDistance/1000).toFixed(2)} km／目安 ${Math.round(navRouteDuration/60)} 分。地図に青線で表示します。`;
+     updateNavRouteProgress();return true;
+   }catch(e){
+     navRouteError=e.message||'ルート検索に失敗しました';
+     document.getElementById('navPickerStatus').textContent='徒歩ルートを取得できませんでした：'+navRouteError+'。通信後に再試行してください。';
+     navRouteCoordinates=[];navRouteSteps=[];if(navRouteLayer&&navMap){navMap.removeLayer(navRouteLayer);navRouteLayer=null;}return false;
+   }finally{navRouteLoading=false;}
  }
  function openNavPicker(){
    document.getElementById('navPicker').classList.add('open');loadNavMap();startNavLocation();
@@ -337,8 +407,13 @@ body.vr .eyeExit{display:block}
  document.getElementById('navOpen').addEventListener('click',openNavPicker);
  document.getElementById('navClose').addEventListener('click',closeNavPicker);
  document.getElementById('navLocate').addEventListener('click',()=>{if(navPosition&&navMap)navMap.setView([navPosition.lat,navPosition.lng],17);if(navWatchId===null){navLocationPending=false;startNavLocation();}});
- document.getElementById('navClear').addEventListener('click',()=>{navDestination=null;navActive=false;if(navDestMarker&&navMap){navMap.removeLayer(navDestMarker);navDestMarker=null;}updateNavStatus();drawOverlays();});
- document.getElementById('navDone').addEventListener('click',()=>{if(!navDestination){document.getElementById('navPickerStatus').textContent='先に地図をタップして目的地を選択してください。';return;}navActive=true;closeNavPicker();drawOverlays();});
+ document.getElementById('navClear').addEventListener('click',()=>{navDestination=null;navActive=false;navRouteCoordinates=[];navRouteSteps=[];navRouteDistance=0;navCurrentStep=0;if(navRouteLayer&&navMap){navMap.removeLayer(navRouteLayer);navRouteLayer=null;}if(navDestMarker&&navMap){navMap.removeLayer(navDestMarker);navDestMarker=null;}updateNavStatus();drawOverlays();});
+ document.getElementById('navDone').addEventListener('click',async()=>{
+   if(!navDestination){document.getElementById('navPickerStatus').textContent='先に地図をタップして目的地を選択してください。';return;}
+   if(!navPosition){document.getElementById('navPickerStatus').textContent='現在地がまだ取得できていません。「現在地へ移動」を押してください。';return;}
+   const ok=await calculateWalkingRoute();if(!ok)return;
+   navActive=true;closeNavPicker();drawOverlays();
+ });
  function drawAttitudeHud(ctx,w,h){
    const scale=Math.min(w,h),cx=w/2,cy=h/2;
    const green='#78f2c6';
@@ -637,7 +712,7 @@ body.vr .eyeExit{display:block}
  }
  function stop(){
    stopHandDetection();
-   if(navWatchId!==null&&navigator.geolocation){navigator.geolocation.clearWatch(navWatchId);navWatchId=null;}navPosition=null;navActive=false;navAutoCentered=false;if(navCurrentMarker&&navMap){navMap.removeLayer(navCurrentMarker);navCurrentMarker=null;}
+   if(navWatchId!==null&&navigator.geolocation){navigator.geolocation.clearWatch(navWatchId);navWatchId=null;}navPosition=null;navActive=false;navAutoCentered=false;navRouteCoordinates=[];navRouteSteps=[];navRouteDistance=0;navCurrentStep=0;if(navRouteLayer&&navMap){navMap.removeLayer(navRouteLayer);navRouteLayer=null;}if(navCurrentMarker&&navMap){navMap.removeLayer(navCurrentMarker);navCurrentMarker=null;}
    attitude={pitch:0,roll:0,ready:false};heading={degrees:null,ready:false};renderFrames=0;renderFps=0;renderFpsStart=0;
    cameraSwitchRequest++;pendingLens=null;
    if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;cancelAnimationFrame(raf);video.srcObject=null;detectOn=false;detectionRequested=false;detectionBusy=false;detections=[];drawOverlays();if(worker){worker.postMessage({type:'close'});worker.terminate();worker=null;}
