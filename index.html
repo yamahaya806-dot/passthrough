@@ -136,7 +136,7 @@ body.vr .eyeExit{display:block}
        const request=++cameraSwitchRequest;pendingLens=target;
        let next=null;
        try{
-         next=await navigator.mediaDevices.getUserMedia({audio:false,video:{deviceId:{exact:deviceId},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:60,max:60}}});
+         next=await navigator.mediaDevices.getUserMedia({audio:false,video:{deviceId:{exact:deviceId},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30,max:30}}});
          if(request!==cameraSwitchRequest){next.getTracks().forEach(t=>t.stop());continue;}
          const previous=stream;
          video.srcObject=next;
@@ -204,7 +204,7 @@ body.vr .eyeExit{display:block}
  }
  function resize(){
    let changed=false;
-   videoCanvases.forEach((c,i)=>{const d=Math.min(window.devicePixelRatio||1,1.0);const w=Math.max(1,Math.floor(c.clientWidth*d)),h=Math.max(1,Math.floor(c.clientHeight*d));
+   videoCanvases.forEach((c,i)=>{const d=Math.min(window.devicePixelRatio||1,1.5);const w=Math.max(1,Math.floor(c.clientWidth*d)),h=Math.max(1,Math.floor(c.clientHeight*d));
      if(c.width!==w||c.height!==h){c.width=w;c.height=h;overlayCanvases[i].width=w;overlayCanvases[i].height=h;changed=true;}
      if(gls[i])gls[i].gl.viewport(0,0,w,h);
    });
@@ -747,7 +747,7 @@ body.vr .eyeExit{display:block}
  async function start(){
    try{
      if(!navigator.mediaDevices?.getUserMedia)throw Error('カメラAPIが使えません。HTTPSで開いてください。');
-     stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:60,max:60}}});
+     stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30,max:30}}});
      video.srcObject=stream;await video.play();
      const cameras=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
      const currentTrack=stream.getVideoTracks()[0];mainCameraId=currentTrack?.getSettings?.().deviceId||cameras.find(d=>/背面デュアル広角|back.*wide|wide/i.test(d.label))?.deviceId||null;
