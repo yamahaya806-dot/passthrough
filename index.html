@@ -151,13 +151,13 @@ body.vr .eyeExit{display:block}
    // Telemetry remains close to the aircraft reference marker.
    ctx.save();ctx.font=`600 ${font}px ui-monospace, monospace`;
    ctx.fillStyle=green;ctx.textBaseline='middle';ctx.textAlign='left';
-   ctx.fillText('CAM '+renderFps.toFixed(0),cx-radius*.95,cy+scale*.055);
-   ctx.fillText('DET '+(detectOn?detectFps.toFixed(1):'--'),cx-radius*.95,cy+scale*.085);
+   ctx.fillText('CAM '+renderFps.toFixed(0),cx-radius*.65,cy+scale*.055);
+   ctx.fillText('DET '+(detectOn?detectFps.toFixed(1):'--'),cx-radius*.65,cy+scale*.085);
    ctx.textAlign='right';
    const pitchText=attitude.ready?(pitch>0?'+':'')+pitch.toFixed(1)+'°':'--';
    const rollText=attitude.ready?(attitude.roll>0?'+':'')+attitude.roll.toFixed(1)+'°':'--';
-   ctx.fillText('P '+pitchText,cx+radius*.95,cy+scale*.055);
-   ctx.fillText('R '+rollText,cx+radius*.95,cy+scale*.085);
+   ctx.fillText('P '+pitchText,cx+radius*.65,cy+scale*.055);
+   ctx.fillText('R '+rollText,cx+radius*.65,cy+scale*.085);
    ctx.restore();
 
    // Scrolling pitch tape: tick positions move continuously with measured pitch.
