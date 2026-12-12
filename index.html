@@ -87,7 +87,7 @@ body.vr .eyeExit{display:block}
  const cameraInfoButton=document.getElementById('cameraInfo');
  const cameraInfoResult=document.getElementById('cameraInfoResult');
  let stream=null,raf=0,gls=[],worker=null,detectOn=false,detectionBusy=false,detectionRequested=false;
- let ultraCameraId=null,mainCameraId=null,activeLens="main",cameraSwitchRequest=0;
+ let ultraCameraId=null,mainCameraId=null,activeLens="main",cameraSwitchRequest=0,pendingLens=null;
  let handDetector=null,handScriptLoading=false,handVisible=false,handBusy=false,handLastAt=0,handPointer={x:.5,y:.5,active:false},handPinching=false,handLastAction=0;
  let detections=[],lastDetectAt=0,detectFrames=0,detectFps=0,fpsStart=0,motionHandler=null;
  let attitude={pitch:0,roll:0,ready:false},heading={degrees:null,ready:false},renderFrames=0,renderFps=0,renderFpsStart=0;
@@ -98,18 +98,21 @@ body.vr .eyeExit{display:block}
  async function switchLensForZoom(){
    if(!stream)return;
    const wantUltra=Number(controls.zoom.value)<1,target=wantUltra?'ultra':'main';
-   const request=++cameraSwitchRequest;
-   if(target===activeLens)return;
+   if(target===activeLens){if(pendingLens)cameraSwitchRequest++;pendingLens=null;return;}
+   if(pendingLens===target)return;
    const deviceId=wantUltra?ultraCameraId:mainCameraId;
    if(!deviceId){cameraInfoResult.textContent=wantUltra?'超広角カメラが見つかりません。現在のカメラを維持します。':'広角カメラのIDを取得できません。現在のカメラを維持します。';return;}
+   const request=++cameraSwitchRequest;pendingLens=target;
    try{
      const next=await navigator.mediaDevices.getUserMedia({audio:false,video:{deviceId:{exact:deviceId},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}}});
      if(request!==cameraSwitchRequest){next.getTracks().forEach(t=>t.stop());return;}
-     const previous=stream;video.srcObject=next;await video.play();
+     const previous=stream;
+     video.srcObject=next;
+     await video.play();
      if(request!==cameraSwitchRequest){video.srcObject=previous;next.getTracks().forEach(t=>t.stop());return;}
-     stream=next;activeLens=target;previous?.getTracks().forEach(t=>t.stop());
+     stream=next;activeLens=target;pendingLens=null;previous?.getTracks().forEach(t=>t.stop());
      cameraInfoResult.textContent=target==='ultra'?'現在使用中：背面超広角カメラ（0.5×～0.9×）':'現在使用中：背面広角カメラ（1×以上）';positionEyeExitButtons();
-   }catch(e){cameraInfoResult.textContent='レンズ切り替えに失敗：'+e.message;}
+   }catch(e){if(request===cameraSwitchRequest){pendingLens=null;cameraInfoResult.textContent='レンズ切り替えに失敗：'+e.message;}}
  }
  controls.zoom.addEventListener('input',()=>{switchLensForZoom();positionEyeExitButtons();});
  const detectFpsLimit=document.getElementById('detectFpsLimit'),detectFpsOut=document.getElementById('detectFpsOut');
@@ -292,8 +295,8 @@ body.vr .eyeExit{display:block}
  }
  function handMenuItems(){
    return [
-     {id:'zoomIn',label:'ZOOM +',sub:'拡大'},
-     {id:'zoomOut',label:'ZOOM −',sub:'縮小'},
+     {id:'zoomIn',label:'ZOOM +',sub:'拡大 '+Number(controls.zoom.value).toFixed(2)+'×'},
+     {id:'zoomOut',label:'ZOOM −',sub:'縮小 '+Number(controls.zoom.value).toFixed(2)+'×'},
      {id:'object',label:detectOn?'OBJECT OFF':'OBJECT ON',sub:'物体認識'},
      {id:'mode',label:['NORMAL','GRAY','EDGE'][Number(analysisMode.value)]||'NORMAL',sub:'モード切替'}
    ];
@@ -333,8 +336,8 @@ body.vr .eyeExit{display:block}
    const px=nx*w-eyeCenter*renderZoom()*w,py=ny*h;
    if(px<x+gap||px>x+panelW-gap||py<y+gap||py>y+panelH-gap)return;
    const col=px<x+gap+cellW?0:1,row=py<y+gap+cellH?0:1,index=row*2+col;
-   if(index===0){controls.zoom.value=String(Math.min(10,+controls.zoom.value+.1));controls.zoom.dispatchEvent(new Event('input',{bubbles:true}));}
-   else if(index===1){controls.zoom.value=String(Math.max(.5,+controls.zoom.value-.1));controls.zoom.dispatchEvent(new Event('input',{bubbles:true}));}
+   if(index===0){controls.zoom.value=String(Math.min(10,Math.round((+controls.zoom.value+.5)*100)/100));controls.zoom.dispatchEvent(new Event('input',{bubbles:true}));}
+   else if(index===1){controls.zoom.value=String(Math.max(.5,Math.round((+controls.zoom.value-.5)*100)/100));controls.zoom.dispatchEvent(new Event('input',{bubbles:true}));}
    else if(index===2){detectButton.click();}
    else if(index===3){analysisMode.value=String((Number(analysisMode.value)+1)%3);edgeThresholdWrap.classList.toggle('hidden',analysisMode.value!=='2');}
    drawOverlays();
@@ -449,7 +452,7 @@ body.vr .eyeExit{display:block}
      video.srcObject=stream;await video.play();
      const cameras=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
      const currentTrack=stream.getVideoTracks()[0];mainCameraId=currentTrack?.getSettings?.().deviceId||cameras.find(d=>/背面デュアル広角|back.*wide|wide/i.test(d.label))?.deviceId||null;
-     ultraCameraId=cameras.find(d=>/背面超広角|ultra.?wide|ultrawide/i.test(d.label))?.deviceId||null;activeLens='main';
+     ultraCameraId=cameras.find(d=>/背面超広角|ultra.?wide|ultrawide/i.test(d.label))?.deviceId||null;activeLens='main';pendingLens=null;
      gls=videoCanvases.map(setup);empty.classList.add('hidden');
      document.getElementById('start').disabled=true;document.getElementById('stop').disabled=false;status.textContent='カメラ動作中';detectButton.disabled=false;cameraInfoButton.disabled=false;raf=requestAnimationFrame(draw);
    }catch(e){status.textContent='起動できません';if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}alert('カメラを開始できませんでした。\\n'+e.message+'\\nSafariのカメラ許可とHTTPS接続を確認してください。');}
@@ -457,6 +460,7 @@ body.vr .eyeExit{display:block}
  function stop(){
    stopHandDetection();
    attitude={pitch:0,roll:0,ready:false};heading={degrees:null,ready:false};renderFrames=0;renderFps=0;renderFpsStart=0;
+   cameraSwitchRequest++;pendingLens=null;
    if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;cancelAnimationFrame(raf);video.srcObject=null;detectOn=false;detectionRequested=false;detectionBusy=false;detections=[];drawOverlays();if(worker){worker.postMessage({type:'close'});worker.terminate();worker=null;}
    gls.forEach(x=>{const lose=x.gl.getExtension('WEBGL_lose_context');if(lose)lose.loseContext();});gls=[];
    document.getElementById('start').disabled=false;document.getElementById('stop').disabled=true;detectButton.disabled=true;cameraInfoButton.disabled=true;detectButton.textContent='物体認識 ON';empty.classList.remove('hidden');status.textContent='停止中';detectStatus.textContent='物体認識 OFF';cameraInfoResult.textContent='カメラ情報は、カメラを開始してから確認できます。';
