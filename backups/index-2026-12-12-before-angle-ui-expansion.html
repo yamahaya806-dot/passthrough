@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#080b10">
+<title>Mobile VR Passthrough + Object HUD</title>
+<style>
+:root{color-scheme:dark;--bg:#080b10;--panel:#151c27;--line:#2a3545;--accent:#72d6c2}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:#edf3fa;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+button,input{font:inherit}
+#app{height:100%;display:flex;flex-direction:column}
+header{padding:12px 16px 8px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+h1{font-size:16px;margin:0;font-weight:700}
+#status{font-size:11px;color:#aab8c8}
+#stage{position:relative;flex:1;min-height:0;background:#000;display:flex;align-items:stretch;overflow:hidden}
+.eye{position:relative;width:50%;height:100%;overflow:hidden;background:#000}
+.eye canvas.videoCanvas{width:100%;height:100%;display:block}
+.eye canvas.overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.seam{position:absolute;left:50%;top:0;bottom:0;width:1px;background:#ffffff22;z-index:3;pointer-events:none}
+#empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:28px;color:#aebccc;font-size:14px;line-height:1.7;pointer-events:none;z-index:4}
+#hud{display:none}
+.pill{background:#0009;padding:5px 8px;border-radius:20px}
+footer{padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:#0e141d;border-top:1px solid var(--line);max-height:46%;overflow:auto}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+button{border:1px solid #39485c;background:#202b39;color:#f4f7fb;padding:10px 12px;border-radius:10px;font-weight:650;font-size:13px}
+button.primary{background:#176b61;border-color:#278f80}
+button:disabled{opacity:.45}
+.settings{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+label{font-size:11px;color:#b9c6d4;display:block}
+input[type=range]{width:100%;accent-color:var(--accent);margin:7px 0 0}
+.note{font-size:11px;line-height:1.55;color:#9eacbc;margin:10px 2px 0}
+#warning{color:#ffd58a}
+.hidden{display:none!important}
+body.vr header,body.vr footer{display:none}
+body.vr #stage{height:100%;width:100%}
+.eyeExit{display:none;position:absolute;z-index:8;right:8px;bottom:calc(10px + env(safe-area-inset-bottom));background:#176b61dd;border:1px solid #72d6c2;color:white;padding:7px 9px;border-radius:9px;font-size:10px;white-space:nowrap;transform:translateX(0)}
+body.vr .eyeExit{display:block}
+@media (orientation:portrait){#stage{min-height:240px}}
+</style>
+</head>
+<body>
+<div id="app">
+<header><h1>Mobile VR Passthrough</h1><span id="status">待機中</span></header>
+<main id="stage">
+  <section class="eye"><canvas class="videoCanvas" id="left"></canvas><canvas class="overlay" id="leftOverlay"></canvas><button class="eyeExit" id="exitVrLeft">設定へ戻る</button></section>
+  <section class="eye"><canvas class="videoCanvas" id="right"></canvas><canvas class="overlay" id="rightOverlay"></canvas><button class="eyeExit" id="exitVrRight">設定へ戻る</button></section>
+  <div class="seam"></div>
+  <div id="hud"><span class="pill">L / 左目</span><span class="pill" id="sensor">センサー未確認</span><span class="pill" id="detectStatus">物体認識 OFF</span><span class="pill">R / 右目</span></div>
+  <div id="empty">カメラを開始すると、左右に同じ映像を表示します。<br>iPhoneを横向きにしてゴーグルへ装着してください。</div>
+</main>
+<footer>
+  <div class="actions">
+    <button class="primary" id="start">カメラを開始</button>
+    <button id="stop" disabled>停止</button>
+    <button id="vr">VR表示</button>
+    <button id="motion">モーション許可</button>
+    <button id="detect" disabled>物体認識 ON</button>
+  </div>
+  <div class="settings">
+    <label>レンズ歪み補正 <output id="distOut">0.18</output><input id="dist" type="range" min="0" max="0.45" step="0.01" value="0.18"></label>
+    <label>表示倍率 <output id="zoomOut">1.00</output><input id="zoom" type="range" min="0.75" max="1.5" step="0.01" value="1"></label>
+    <label>左右の中心調整 <output id="centerOut">0</output><input id="center" type="range" min="-0.15" max="0.15" step="0.005" value="0"></label>
+    <label>明るさ <output id="brightOut">1.00</output><input id="bright" type="range" min="0.5" max="1.8" step="0.05" value="1"></label>
+    <label>認識FPS上限 <output id="detectFpsOut">5</output> FPS<input id="detectFpsLimit" type="range" min="2" max="10" step="1" value="5"></label>
+  </div>
+  <p class="note" id="warning">試作版です。左右同一映像の簡易パススルーで、真の立体視・6DoFには対応しません。映像遅延があるため、装着したまま歩かず着席して試してください。</p>
+  <p class="note">物体認識は端末内で処理し、カメラ映像を外部へ送信しません。初回のみ認識ライブラリとモデルをインターネットから読み込みます。HTTPSで開いてください。</p>
+</footer>
+</div>
+<video id="video" playsinline muted autoplay class="hidden"></video>
+<script>
+(() => {
+ const video=document.getElementById('video');
+ const videoCanvases=[document.getElementById('left'),document.getElementById('right')];
+ const overlayCanvases=[document.getElementById('leftOverlay'),document.getElementById('rightOverlay')];
+ const status=document.getElementById('status'),empty=document.getElementById('empty');
+ const sensor=document.getElementById('sensor'),detectStatus=document.getElementById('detectStatus');
+ const detectButton=document.getElementById('detect');
+ let stream=null,raf=0,gls=[],worker=null,detectOn=false,detectionBusy=false,detectionRequested=false;
+ let detections=[],lastDetectAt=0,detectFrames=0,detectFps=0,fpsStart=0,motionHandler=null;
+ let attitude={pitch:0,roll:0,ready:false},renderFrames=0,renderFps=0,renderFpsStart=0;
+ const controls={dist:document.getElementById('dist'),zoom:document.getElementById('zoom'),center:document.getElementById('center'),bright:document.getElementById('bright')};
+ const outputs={dist:document.getElementById('distOut'),zoom:document.getElementById('zoomOut'),center:document.getElementById('centerOut'),bright:document.getElementById('brightOut')};
+ Object.keys(controls).forEach(k=>controls[k].addEventListener('input',()=>outputs[k].value=Number(controls[k].value).toFixed(2)));
+ const detectFpsLimit=document.getElementById('detectFpsLimit'),detectFpsOut=document.getElementById('detectFpsOut');
+ detectFpsLimit.addEventListener('input',()=>{detectFpsOut.value=detectFpsLimit.value;});
+
+ const vertex=`attribute vec2 p; varying vec2 uv; void main(){uv=(p+1.0)*0.5;gl_Position=vec4(p,0.,1.);}`;
+ const fragment=`precision mediump float; varying vec2 uv; uniform sampler2D tex; uniform float k; uniform float zoom; uniform float center; uniform float bright; uniform float aspect;
+ void main(){vec2 q=uv-0.5;q.x*=aspect;float r2=dot(q,q);q*=1.0+k*r2;q.x/=aspect;q/=zoom;q.x+=center;vec2 t=q+0.5;
+ if(t.x<0.0||t.x>1.0||t.y<0.0||t.y>1.0){gl_FragColor=vec4(0.,0.,0.,1.);}else{vec4 c=texture2D(tex,t);gl_FragColor=vec4(c.rgb*bright,1.);}}`;
+
+ function setup(canvas){
+   const gl=canvas.getContext('webgl',{alpha:false,antialias:false,preserveDrawingBuffer:false});
+   if(!gl)throw Error('WebGLを利用できません');
+   const compile=(type,src)=>{const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;};
+   const pr=gl.createProgram();gl.attachShader(pr,compile(gl.VERTEX_SHADER,vertex));gl.attachShader(pr,compile(gl.FRAGMENT_SHADER,fragment));gl.linkProgram(pr);
+   if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(pr));
+   gl.useProgram(pr);const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+   const loc=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+   const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+   return {gl,pr,tex};
+ }
+ function resize(){
+   videoCanvases.forEach((c,i)=>{const d=Math.min(window.devicePixelRatio||1,1.5);const w=Math.max(1,Math.floor(c.clientWidth*d)),h=Math.max(1,Math.floor(c.clientHeight*d));
+     if(c.width!==w||c.height!==h){c.width=w;c.height=h;overlayCanvases[i].width=w;overlayCanvases[i].height=h;}
+     if(gls[i])gls[i].gl.viewport(0,0,w,h);
+   });
+   drawOverlays();
+ }
+ function draw(){
+   if(!stream||video.readyState<2){raf=requestAnimationFrame(draw);return;}
+   resize();
+   renderFrames++;const fpsNow=performance.now();if(!renderFpsStart)renderFpsStart=fpsNow;if(fpsNow-renderFpsStart>=1000){renderFps=renderFrames*1000/(fpsNow-renderFpsStart);renderFrames=0;renderFpsStart=fpsNow;}
+   const vals={k:+controls.dist.value,zoom:+controls.zoom.value,center:+controls.center.value,bright:+controls.bright.value};
+   gls.forEach(({gl,pr,tex},i)=>{
+     gl.useProgram(pr);gl.bindTexture(gl.TEXTURE_2D,tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+     try{gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,video);}catch(e){}
+     const set=(n,v)=>gl.uniform1f(gl.getUniformLocation(pr,n),v);
+     set('k',vals.k);set('zoom',vals.zoom);set('center',vals.center*(i===0?1:-1));set('bright',vals.bright);set('aspect',videoCanvases[i].width/videoCanvases[i].height);
+     gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+   });
+   raf=requestAnimationFrame(draw);
+ }
+ // 物体検出の結果座標を、レンズ歪み補正後の表示座標へ近似変換する。
+ function sourceToScreen(nx,ny,eyeIndex){
+   const aspect=videoCanvases[eyeIndex].width/videoCanvases[eyeIndex].height;
+   const k=+controls.dist.value,zoom=+controls.zoom.value,center=+controls.center.value*(eyeIndex===0?1:-1);
+   const sx=(nx-0.5-center)*zoom*aspect,sy=(0.5-ny)*zoom;
+   let qx=sx,qy=sy;
+   for(let j=0;j<5;j++){const f=1+k*(qx*qx+qy*qy);qx=sx/f;qy=sy/f;}
+   const u=qx/aspect+0.5,v=qy+0.5;
+   return {x:u*videoCanvases[eyeIndex].width,y:(1-v)*videoCanvases[eyeIndex].height};
+ }
+ function drawAttitudeHud(ctx,w,h){
+   const scale=Math.min(w,h),cx=w/2,cy=h/2;
+   const green='#78f2c6';
+   const radius=scale*.27,pxPerDegree=scale*.0032;
+   const pad=Math.max(7,scale/45),font=Math.max(8,scale/48);
+   const pitch=attitude.ready?attitude.pitch:0;
+   // A pitch ladder is symmetric every 180 degrees. Folding only the drawing
+   // angle keeps the tape upright when the sensor roll crosses +/-180 degrees.
+   const rollForHud=((attitude.roll+90)%180+180)%180-90;
+   const a=rollForHud*Math.PI/180;
+   const halfView=scale*.40;
+   const visibleDegrees=halfView/pxPerDegree;
+
+   // Telemetry remains close to the aircraft reference marker.
+   ctx.save();ctx.font=`600 ${font}px ui-monospace, monospace`;
+   ctx.fillStyle=green;ctx.textBaseline='middle';ctx.textAlign='left';
+   ctx.fillText('CAM '+renderFps.toFixed(0),cx-radius*.95,cy+scale*.055);
+   ctx.fillText('DET '+(detectOn?detectFps.toFixed(1):'--'),cx-radius*.95,cy+scale*.085);
+   ctx.textAlign='right';
+   const pitchText=attitude.ready?(pitch>0?'+':'')+pitch.toFixed(1)+'°':'--';
+   const rollText=attitude.ready?(attitude.roll>0?'+':'')+attitude.roll.toFixed(1)+'°':'--';
+   ctx.fillText('P '+pitchText,cx+radius*.95,cy+scale*.055);
+   ctx.fillText('R '+rollText,cx+radius*.95,cy+scale*.085);
+   ctx.restore();
+
+   // Scrolling pitch tape: tick positions move continuously with measured pitch.
+   // Values are absolute pitch angles, not fixed labels detached from the scale.
+   ctx.save();
+   ctx.beginPath();ctx.rect(cx-radius*1.45,cy-halfView,radius*2.9,halfView*2);ctx.clip();
+   ctx.translate(cx,cy);
+   ctx.rotate(-rollForHud*Math.PI/180);
+   ctx.strokeStyle=green;ctx.fillStyle=green;ctx.lineWidth=Math.max(1,scale/360);
+   const firstTick=Math.max(-180,Math.ceil((pitch-visibleDegrees)/5)*5);
+   const lastTick=Math.min(180,Math.floor((pitch+visibleDegrees)/5)*5);
+   for(let deg=firstTick;deg<=lastTick;deg+=5){
+     const y=-(deg-pitch)*pxPerDegree;
+     const major=deg%10===0,heavy=deg%30===0;
+     const len=heavy?radius*.34:(major?radius*.25:radius*.13);
+     ctx.beginPath();
+     ctx.moveTo(-len,y);ctx.lineTo(-len*.28,y);
+     ctx.moveTo(len*.28,y);ctx.lineTo(len,y);
+     ctx.stroke();
+   }
+   // Fixed aircraft reference line.
+   ctx.beginPath();ctx.moveTo(-radius*.92,0);ctx.lineTo(-radius*.22,0);
+   ctx.moveTo(radius*.22,0);ctx.lineTo(radius*.92,0);ctx.stroke();
+   ctx.restore();
+
+   // Keep labels upright, but place them using exactly the same rotated coordinates as the ticks.
+   ctx.save();ctx.fillStyle=green;ctx.font=`600 ${font}px ui-monospace, monospace`;
+   ctx.textAlign='center';ctx.textBaseline='middle';
+   for(let deg=firstTick;deg<=lastTick;deg+=5){
+     if(deg%10!==0)continue;
+     const y=-(deg-pitch)*pxPerDegree;
+     const xPos=cx+y*Math.sin(a);
+     const yPos=cy+y*Math.cos(a);
+     if(yPos<cy-halfView||yPos>cy+halfView)continue;
+     const label=deg>0?'+'+deg:(deg<0?'−'+Math.abs(deg):'0');
+     ctx.fillText(label,xPos,yPos);
+   }
+   ctx.restore();
+
+   // Fixed aircraft marker.
+   ctx.save();ctx.strokeStyle=green;ctx.lineWidth=Math.max(2,scale/180);
+   ctx.beginPath();ctx.moveTo(cx-radius*.28,cy);ctx.lineTo(cx-radius*.09,cy+scale*.012);
+   ctx.lineTo(cx,cy+scale*.018);ctx.lineTo(cx+radius*.09,cy+scale*.012);
+   ctx.lineTo(cx+radius*.28,cy);ctx.stroke();
+   ctx.beginPath();ctx.moveTo(cx,cy-scale*.035);ctx.lineTo(cx,cy-scale*.012);ctx.stroke();
+   ctx.restore();
+
+   ctx.save();ctx.font=`600 ${font}px ui-monospace, monospace`;ctx.fillStyle=attitude.ready?green:'#ffc66d';
+   ctx.textAlign='center';ctx.textBaseline='bottom';
+   ctx.fillText((attitude.ready?'IMU OK':'IMU WAIT')+' | '+(detectOn?'OBJECT TRACK':'OBJECT STBY'),cx,h-pad);
+   ctx.restore();
+ }
+ function drawOverlays(){
+   overlayCanvases.forEach((canvas,i)=>{
+     const ctx=canvas.getContext('2d');if(!ctx)return;const w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);
+     const eyeCenter=+controls.center.value*(i===0?1:-1);
+     ctx.save();ctx.translate(-eyeCenter*(+controls.zoom.value)*w,0);drawAttitudeHud(ctx,w,h);ctx.restore();
+     if(!detectOn||!detections.length||!video.videoWidth)return;
+     ctx.lineWidth=Math.max(2,w/300);ctx.font=`600 ${Math.max(12,w/38)}px -apple-system, sans-serif`;
+     detections.forEach(d=>{
+       const b=d.box;const pts=[[b[0],b[1]],[b[0]+b[2],b[1]],[b[0]+b[2],b[1]+b[3]],[b[0],b[1]+b[3]]].map(([x,y])=>sourceToScreen(x/video.videoWidth,y/video.videoHeight,i));
+       const isPerson=String(d.name||'').toLowerCase()==='person';const color=isPerson?'#43a5ff':'#72f0d0';
+       ctx.strokeStyle=color;ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(pts[0].x,pts[0].y);for(let p=1;p<4;p++)ctx.lineTo(pts[p].x,pts[p].y);ctx.closePath();ctx.stroke();
+       const label=String(d.name||'object').toUpperCase();const textW=ctx.measureText(label).width;const px=Math.min(...pts.map(p=>p.x)),py=Math.max(16,Math.min(...pts.map(p=>p.y))-5);
+       ctx.fillRect(px,py-Math.max(18,w/28),textW+12,Math.max(18,w/28));ctx.fillStyle='#06110e';ctx.fillText(label,px+6,py-4);
+     });
+   });
+ }
+ function startDetection(){
+   if(worker)return;
+   detectStatus.textContent='モデル読み込み中';
+   worker=new Worker(new URL('./object-worker.js', location.href));
+   worker.onmessage=e=>{
+     const m=e.data;
+     if(m.type==='ready'){detectStatus.textContent='認識準備OK';detectButton.disabled=false;detectOn=detectionRequested;detectButton.textContent=detectOn?'物体認識 OFF':'物体認識 ON';if(detectOn){lastDetectAt=0;fpsStart=performance.now();detectFrames=0;loopDetection();}}
+     if(m.type==='result'){detections=m.items;detectionBusy=false;detectFrames++;const now=performance.now();if(now-fpsStart>=2000){detectFps=detectFrames*1000/(now-fpsStart);detectFrames=0;fpsStart=now;}detectStatus.textContent=`認識 ${detectFps.toFixed(1)} FPS`+(detectOn?'':' OFF');drawOverlays();}
+     if(m.type==='status'){detectStatus.textContent=m.message;}
+     if(m.type==='error'){detectStatus.textContent='認識エラー: '+String(m.message||'詳細不明').split('\\n')[0].slice(0,90);console.error(m.message);detectionBusy=false;detectButton.disabled=false;detectButton.textContent='認識を再試行';}
+   };
+   worker.onerror=e=>{detectStatus.textContent='Workerエラー: '+(e.message||'読み込み失敗');console.error(e.message,e.filename,e.lineno);detectButton.disabled=false;};
+   worker.postMessage({type:'init'});
+ }
+ async function detectionTick(){
+   if(!detectOn||!worker||detectionBusy||video.readyState<2)return;
+   const now=performance.now();const interval=1000/Number(detectFpsLimit.value);if(now-lastDetectAt<interval)return;lastDetectAt=now;detectionBusy=true;
+   try{const bitmap=await createImageBitmap(video);worker.postMessage({type:'frame',bitmap,timestamp:now},[bitmap]);}
+   catch(e){detectionBusy=false;console.warn(e);}
+ }
+ function loopDetection(){detectionTick();if(detectOn)requestAnimationFrame(loopDetection);}
+ async function start(){
+   try{
+     if(!navigator.mediaDevices?.getUserMedia)throw Error('カメラAPIが使えません。HTTPSで開いてください。');
+     stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}}});
+     video.srcObject=stream;await video.play();gls=videoCanvases.map(setup);empty.classList.add('hidden');
+     document.getElementById('start').disabled=true;document.getElementById('stop').disabled=false;status.textContent='カメラ動作中';detectButton.disabled=false;raf=requestAnimationFrame(draw);
+   }catch(e){status.textContent='起動できません';if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}alert('カメラを開始できませんでした。\\n'+e.message+'\\nSafariのカメラ許可とHTTPS接続を確認してください。');}
+ }
+ function stop(){
+   attitude={pitch:0,roll:0,ready:false};renderFrames=0;renderFps=0;renderFpsStart=0;
+   if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;cancelAnimationFrame(raf);video.srcObject=null;detectOn=false;detectionRequested=false;detectionBusy=false;detections=[];drawOverlays();if(worker){worker.postMessage({type:'close'});worker.terminate();worker=null;}
+   gls.forEach(x=>{const lose=x.gl.getExtension('WEBGL_lose_context');if(lose)lose.loseContext();});gls=[];
+   document.getElementById('start').disabled=false;document.getElementById('stop').disabled=true;detectButton.disabled=true;detectButton.textContent='物体認識 ON';empty.classList.remove('hidden');status.textContent='停止中';detectStatus.textContent='物体認識 OFF';
+ }
+ function enterVr(){document.body.classList.add('vr');document.getElementById('vr').textContent='設定に戻る';resize();}
+ function exitVr(){document.body.classList.remove('vr');document.getElementById('vr').textContent='VR表示';resize();}
+ document.getElementById('start').addEventListener('click',start);
+ document.getElementById('stop').addEventListener('click',stop);
+ document.getElementById('vr').addEventListener('click',()=>document.body.classList.contains('vr')?exitVr():enterVr());
+ document.getElementById('exitVrLeft').addEventListener('click',exitVr);
+ document.getElementById('exitVrRight').addEventListener('click',exitVr);
+ function positionEyeExitButtons(){
+   const shift=+controls.center.value*(+controls.zoom.value)*document.querySelector('.eye').clientWidth;
+   document.getElementById('exitVrLeft').style.transform=`translateX(${-shift}px)`;
+   document.getElementById('exitVrRight').style.transform=`translateX(${shift}px)`;
+ }
+ controls.center.addEventListener('input',positionEyeExitButtons);
+ controls.zoom.addEventListener('input',positionEyeExitButtons);
+ window.addEventListener('resize',positionEyeExitButtons);
+ positionEyeExitButtons();
+
+ detectButton.addEventListener('click',()=>{
+   if(!worker){detectionRequested=true;detectButton.disabled=true;detectButton.textContent='モデル読み込み中';startDetection();return;}
+   detectOn=!detectOn;detections= [];drawOverlays();
+   detectButton.textContent=detectOn?'物体認識 OFF':'物体認識 ON';
+   detectStatus.textContent=detectOn?'認識開始':'物体認識 OFF';
+   if(detectOn){lastDetectAt=0;fpsStart=performance.now();detectFrames=0;loopDetection();}
+ });
+ document.getElementById('motion').addEventListener('click',async()=>{
+   try{
+     if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
+       const p=await DeviceOrientationEvent.requestPermission();if(p!=='granted')throw Error('許可されませんでした');
+     }
+     if(motionHandler)window.removeEventListener('deviceorientation',motionHandler);
+     motionHandler=e=>{
+       if(e.beta===null||e.gamma===null)return;
+       const a=((screen.orientation&&screen.orientation.angle)||window.orientation||0);
+       if(a===90){const rawPitch=e.gamma-90;const belowHorizon=rawPitch<=-90;attitude.pitch=belowHorizon?-rawPitch-180:-rawPitch;attitude.roll=belowHorizon?e.beta:-e.beta;}
+       else if(a===-90||a===270){attitude.pitch=90-e.gamma;attitude.roll=e.beta;}
+       else{attitude.pitch=e.beta-90;attitude.roll=e.gamma;}
+       attitude.ready=true;sensor.textContent='姿勢センサー OK';drawOverlays();
+     };
+     window.addEventListener('deviceorientation',motionHandler);sensor.textContent='許可済み・姿勢取得中';
+   }catch(e){sensor.textContent='センサー利用不可';alert('モーションセンサーを利用できません: '+e.message);}
+ });
+ window.addEventListener('resize',resize);window.addEventListener('orientationchange',()=>setTimeout(resize,300));resize();
+})();
+</script>
+</body>
+</html>
