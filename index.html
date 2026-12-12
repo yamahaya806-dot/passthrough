@@ -269,7 +269,9 @@ body.vr .eyeExit{display:block}
  }
  function handMenuItems(){
    const items=[
-     {id:'zoomOut',label:'ZOOM −',action:()=>{controls.zoom.value=Math.max(+controls.zoom.min,+controls.zoom.value-.1).toFixed(2);outputs.zoom.value=Number(controls.zoom.value).toFixed(2);}},
+     {id:'ipdOut',label:'EYE WIDTH −',action:()=>{controls.center.value=Math.max(+controls.center.min,+controls.center.value-.01).toFixed(3);outputs.center.value=Number(controls.center.value).toFixed(2);positionEyeExitButtons();}},
+     {id:'ipdIn',label:'EYE WIDTH +',action:()=>{controls.center.value=Math.min(+controls.center.max,+controls.center.value+.01).toFixed(3);outputs.center.value=Number(controls.center.value).toFixed(2);positionEyeExitButtons();}},
+     {id:'zoomOut',label:'ZOOM −',action:()=>{controls.zoom.value=Math.max(+controls.zoom.min,+controls.zoom.value-.1).toFixed(2);outputs.zoom.value=Number(controls.zoom.value).toFixed(2);}}
      {id:'zoomIn',label:'ZOOM +',action:()=>{controls.zoom.value=Math.min(+controls.zoom.max,+controls.zoom.value+.1).toFixed(2);outputs.zoom.value=Number(controls.zoom.value).toFixed(2);}},
      {id:'analysis',label:'MODE '+['NORMAL','GRAY','EDGE'][+analysisMode.value],action:()=>{analysisMode.value=String((+analysisMode.value+1)%3);edgeThresholdWrap.classList.toggle('hidden',analysisMode.value!=='2');}},
      {id:'brightDown',label:'BRIGHT −',action:()=>{controls.bright.value=Math.max(+controls.bright.min,+controls.bright.value-.1).toFixed(2);outputs.bright.value=Number(controls.bright.value).toFixed(2);}},
@@ -285,15 +287,15 @@ body.vr .eyeExit{display:block}
    const items=handMenuItems(),cols=2,rows=Math.ceil(items.length/cols),pad=10;
    const panelH=pad+25+rows*(btnH+gap)+pad;
    ctx.save();
-   ctx.fillStyle='rgba(5,12,18,.88)';ctx.strokeStyle='#78f2c6';ctx.lineWidth=Math.max(1,w/500);
+   ctx.fillStyle='rgba(5,12,18,.42)';ctx.strokeStyle='#78f2c6';ctx.lineWidth=Math.max(1,w/500);
    ctx.beginPath();ctx.roundRect(panelX,panelY,panelW,panelH,12);ctx.fill();ctx.stroke();
    ctx.fillStyle='#78f2c6';ctx.font=`600 ${Math.max(10,w/48)}px ui-monospace,monospace`;ctx.textAlign='center';ctx.textBaseline='middle';
-   ctx.fillText('HAND CONTROL  •  PINCH TO SELECT',w/2,panelY+14);
+   ctx.fillText('HAND CONTROL  •  PINCH TO SELECT  •  EYE '+Number(controls.center.value).toFixed(2),w/2,panelY+14);
    const rects=[];
    items.forEach((item,index)=>{
      const col=index%cols,row=Math.floor(index/cols),bw=(panelW-pad*2-gap)/cols;
      const x=panelX+pad+col*(bw+gap),y=panelY+29+row*(btnH+gap);
-     ctx.fillStyle='rgba(36,62,70,.96)';ctx.strokeStyle='#477f78';
+     ctx.fillStyle='rgba(36,62,70,.42)';ctx.strokeStyle='#477f78';
      ctx.beginPath();ctx.roundRect(x,y,bw,btnH,7);ctx.fill();ctx.stroke();
      ctx.fillStyle='#f2fbf8';ctx.font=`600 ${Math.max(10,w/54)}px -apple-system,sans-serif`;
      ctx.fillText(item.label,x+bw/2,y+btnH/2);
@@ -371,11 +373,10 @@ body.vr .eyeExit{display:block}
      if(m.type==='error'){console.warn('Hand tracking:',m.message);handWorkerReady=false;return;}
      if(m.type==='result'){
        handBusy=false;
-       if(m.landmarks&&isPalmFacingCamera(m.landmarks,m.handedness)){
+       if(m.landmarks&&isBackOfHandFacingCamera(m.landmarks,m.handedness)){
          handLandmarks=m.landmarks;handOpen=true;handMenuVisible=true;handLastSeen=performance.now();
        }else{
-         handOpen=false;
-         if(performance.now()-handLastSeen>1300){handMenuVisible=false;handLandmarks=null;pinchWasActive=false;}
+         handOpen=false;handMenuVisible=false;handLandmarks=null;pinchWasActive=false;
        }
        processHandPinch();
        drawOverlays();
@@ -385,15 +386,15 @@ body.vr .eyeExit{display:block}
    handWorkerReady=false;handWorker.postMessage({type:'init'});
  }
  let handWorkerReady=false;
- function isPalmFacingCamera(lm,handedness){
-   // Require an open hand and a palm-facing orientation; mirrored-camera handedness is normalized here.
+ function isBackOfHandFacingCamera(lm,handedness){
+   // Require an open hand and the opposite palm-facing orientation (back of hand toward camera).
    const fingers=[[8,6],[12,10],[16,14],[20,18]];
    const extended=fingers.filter(([tip,pip])=>lm[tip].y<lm[pip].y-.015).length;
    const thumbOpen=Math.hypot(lm[4].x-lm[2].x,lm[4].y-lm[2].y)>.09;
    const ax=lm[5].x-lm[0].x,ay=lm[5].y-lm[0].y,bx=lm[17].x-lm[0].x,by=lm[17].y-lm[0].y;
    const palmCross=ax*by-ay*bx;
    const expectedSign=handedness==='Left'?1:-1;
-   return extended>=3&&thumbOpen&&palmCross*expectedSign>.012;
+   return extended>=3&&thumbOpen&&palmCross*expectedSign<-.012;
  }
  function processHandPinch(){
    if(!handMenuVisible||!handLandmarks)return;
