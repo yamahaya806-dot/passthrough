@@ -280,15 +280,38 @@ body.vr .eyeExit{display:block}
    if(navMap){if(navDestMarker)navDestMarker.setLatLng(latlng);else navDestMarker=L.marker(latlng).addTo(navMap);navDestMarker.bindPopup('目的地').openPopup();}
    updateNavStatus();drawOverlays();
  }
+ let navLocationPending=false;
+ function applyNavPosition(pos){
+   navPosition={lat:pos.coords.latitude,lng:pos.coords.longitude,accuracy:pos.coords.accuracy};
+   const ll=[navPosition.lat,navPosition.lng];
+   if(navMap){
+     if(navCurrentMarker)navCurrentMarker.setLatLng(ll);
+     else navCurrentMarker=L.circleMarker(ll,{radius:7,color:'#176bff',fillColor:'#65a5ff',fillOpacity:.9}).addTo(navMap).bindPopup('現在地');
+     if(!navAutoCentered){navMap.setView(ll,16);navAutoCentered=true;}
+   }
+   updateNavStatus();drawOverlays();
+ }
+ function navLocationError(err){
+   const reasons={1:'位置情報の利用が拒否されています。iPhoneの「設定」→「プライバシーとセキュリティ」→「位置情報サービス」とSafariのWebサイト設定を確認してください。',2:'現在地を特定できません。屋外や窓際など、GPSを受信しやすい場所で再試行してください。',3:'位置情報の取得がタイムアウトしました。もう一度「現在地へ移動」を押してください。'};
+   document.getElementById('navPickerStatus').textContent='GPSエラー：'+(reasons[err.code]||err.message||'不明なエラー')+'（code '+err.code+'）';
+ }
  function startNavLocation(){
-   if(!navigator.geolocation){document.getElementById('navPickerStatus').textContent='このブラウザでは位置情報を利用できません。';return;}
-   if(navWatchId!==null)return;
-   navWatchId=navigator.geolocation.watchPosition(pos=>{
-     navPosition={lat:pos.coords.latitude,lng:pos.coords.longitude,accuracy:pos.coords.accuracy};
-     const ll=[navPosition.lat,navPosition.lng];
-     if(navMap){if(navCurrentMarker)navCurrentMarker.setLatLng(ll);else navCurrentMarker=L.circleMarker(ll,{radius:7,color:'#176bff',fillColor:'#65a5ff',fillOpacity:.9}).addTo(navMap).bindPopup('現在地');if(!navAutoCentered){navMap.setView(ll,16);navAutoCentered=true;}}
-     updateNavStatus();drawOverlays();
-   },err=>{document.getElementById('navPickerStatus').textContent='位置情報を取得できません：'+err.message+'。Safariの位置情報許可を確認してください。';navWatchId=null;},{enableHighAccuracy:true,maximumAge:3000,timeout:15000});
+   if(!navigator.geolocation){document.getElementById('navPickerStatus').textContent='このブラウザでは位置情報を利用できません。HTTPSのSafariで開いているか確認してください。';return;}
+   if(navWatchId!==null||navLocationPending)return;
+   navLocationPending=true;
+   document.getElementById('navPickerStatus').textContent='GPSで現在地を取得中…（最大30秒）';
+   navigator.geolocation.getCurrentPosition(pos=>{
+     navLocationPending=false;
+     applyNavPosition(pos);
+     if(navWatchId===null){
+       navWatchId=navigator.geolocation.watchPosition(applyNavPosition,err=>{
+         navLocationError(err);
+       },{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
+     }
+   },err=>{
+     navLocationPending=false;
+     navLocationError(err);
+   },{enableHighAccuracy:false,maximumAge:60000,timeout:30000});
  }
  function loadNavMap(){
    if(window.L){initNavMap();return;}
@@ -313,7 +336,7 @@ body.vr .eyeExit{display:block}
  function closeNavPicker(){document.getElementById('navPicker').classList.remove('open');if(!navActive&&navWatchId!==null&&navigator.geolocation){navigator.geolocation.clearWatch(navWatchId);navWatchId=null;}}
  document.getElementById('navOpen').addEventListener('click',openNavPicker);
  document.getElementById('navClose').addEventListener('click',closeNavPicker);
- document.getElementById('navLocate').addEventListener('click',()=>{startNavLocation();if(navPosition&&navMap)navMap.setView([navPosition.lat,navPosition.lng],17);});
+ document.getElementById('navLocate').addEventListener('click',()=>{if(navPosition&&navMap)navMap.setView([navPosition.lat,navPosition.lng],17);if(navWatchId===null){navLocationPending=false;startNavLocation();}});
  document.getElementById('navClear').addEventListener('click',()=>{navDestination=null;navActive=false;if(navDestMarker&&navMap){navMap.removeLayer(navDestMarker);navDestMarker=null;}updateNavStatus();drawOverlays();});
  document.getElementById('navDone').addEventListener('click',()=>{if(!navDestination){document.getElementById('navPickerStatus').textContent='先に地図をタップして目的地を選択してください。';return;}navActive=true;closeNavPicker();drawOverlays();});
  function drawAttitudeHud(ctx,w,h){
