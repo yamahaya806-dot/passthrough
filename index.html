@@ -40,6 +40,15 @@ body.vr #stage{height:100%;width:100%}
 .eyeExit{display:none;position:absolute;z-index:8;right:8px;bottom:calc(10px + env(safe-area-inset-bottom));background:#176b61dd;border:1px solid #72d6c2;color:white;padding:7px 9px;border-radius:9px;font-size:10px;white-space:nowrap;transform:translateX(0)}
 body.vr .eyeExit{display:block}
 @media (orientation:portrait){#stage{min-height:240px}}
+
+#navPicker{display:none;position:fixed;inset:0;z-index:30;background:#080d15f2;padding:env(safe-area-inset-top) 12px env(safe-area-inset-bottom);}
+#navPicker.open{display:flex;flex-direction:column;gap:8px}
+#navPickerHead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0}
+#navMap{flex:1;min-height:220px;border:1px solid #39485c;border-radius:12px;overflow:hidden}
+#navPicker .navActions{display:flex;gap:8px;flex-wrap:wrap}
+#navPicker .navActions button{flex:1}
+#navPickerStatus{font-size:12px;color:#b9c6d4;line-height:1.5;margin:0}
+.leaflet-container{background:#17202b;color:#111}
 </style>
 </head>
 <body>
@@ -60,6 +69,7 @@ body.vr .eyeExit{display:block}
     <button id="motion">モーション許可</button>
     <button id="detect" disabled>物体認識 ON</button>
     <button id="cameraInfo" disabled>カメラ情報を確認</button>
+    <button id="navOpen">ナビ目的地を設定</button>
   </div>
   <p class="note" id="cameraInfoResult" aria-live="polite">カメラ情報は、カメラを開始してから確認できます。</p>
   <div class="settings">
@@ -76,6 +86,12 @@ body.vr .eyeExit{display:block}
 </footer>
 </div>
 <video id="video" playsinline muted autoplay class="hidden"></video>
+<div id="navPicker" aria-label="ナビゲーション目的地設定">
+  <div id="navPickerHead"><strong>目的地を地図から選択</strong><button id="navClose">閉じる</button></div>
+  <p id="navPickerStatus">地図をタップして目的地を選択してください。現在地の取得には位置情報の許可が必要です。</p>
+  <div id="navMap"></div>
+  <div class="navActions"><button id="navLocate">現在地へ移動</button><button id="navClear">目的地を解除</button><button class="primary" id="navDone">この目的地でナビ開始</button></div>
+</div>
 <script>
 (() => {
  const video=document.getElementById('video');
@@ -91,6 +107,7 @@ body.vr .eyeExit{display:block}
  let handDetector=null,handScriptLoading=false,handVisible=false,handBusy=false,handLastAt=0,handPointer={x:.5,y:.5,active:false},handPinching=false,handLastAction=0,handMenuVisible=false,handMenuConfirmCount=0,handMenuFirstPinchAt=0;
  let detections=[],lastDetectAt=0,detectFrames=0,detectFps=0,fpsStart=0,motionHandler=null;
  let attitude={pitch:0,roll:0,ready:false},heading={degrees:null,ready:false},renderFrames=0,renderFps=0,renderFpsStart=0;
+ let navMap=null,navMapLoading=false,navWatchId=null,navPosition=null,navDestination=null,navDestMarker=null,navCurrentMarker=null,navActive=false;
  const controls={dist:document.getElementById('dist'),zoom:document.getElementById('zoom'),center:document.getElementById('center'),bright:document.getElementById('bright')};
  const outputs={dist:document.getElementById('distOut'),zoom:document.getElementById('zoomOut'),center:document.getElementById('centerOut'),bright:document.getElementById('brightOut')};
  const zoomSteps=[0.5,0.75,1,1.5,2,2.5,3,4,5,6,7,8,9,10];
@@ -217,6 +234,88 @@ body.vr .eyeExit{display:block}
    const u=qx/aspect+0.5,v=qy+0.5;
    return {x:u*videoCanvases[eyeIndex].width,y:(1-v)*videoCanvases[eyeIndex].height};
  }
+ function drawNavigationHud(ctx,w,h){
+   if(!navActive||!navDestination)return;
+   const scale=Math.min(w,h),cx=w/2,cy=h*.53;
+   const distance=navPosition?distanceBetween(navPosition.lat,navPosition.lng,navDestination.lat,navDestination.lng):null;
+   const bearing=navPosition?bearingBetween(navPosition.lat,navPosition.lng,navDestination.lat,navDestination.lng):null;
+   ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';
+   ctx.fillStyle='#ffe08a';ctx.strokeStyle='#ffe08a';ctx.lineWidth=Math.max(2,scale/180);
+   if(bearing!==null&&heading.ready){
+     const relative=((bearing-heading.degrees+540)%360)-180;
+     const angle=relative*Math.PI/180;
+     const radius=scale*.31;
+     const x=cx+Math.sin(angle)*radius,y=cy-Math.cos(angle)*radius;
+     ctx.translate(x,y);ctx.rotate(angle);
+     ctx.beginPath();ctx.moveTo(0,-scale*.045);ctx.lineTo(scale*.035,scale*.025);ctx.lineTo(0,scale*.012);ctx.lineTo(-scale*.035,scale*.025);ctx.closePath();ctx.fill();
+     ctx.rotate(-angle);ctx.font=`600 ${Math.max(11,scale/34)}px -apple-system,sans-serif`;
+     ctx.fillText('DESTINATION',0,scale*.065);
+   }else{
+     ctx.font=`600 ${Math.max(11,scale/34)}px -apple-system,sans-serif`;
+     ctx.fillText(heading.ready?'GPS位置取得中':'方位センサー待機中',cx,cy-scale*.25);
+   }
+   ctx.font=`600 ${Math.max(12,scale/32)}px ui-monospace,monospace`;
+   ctx.fillText(distance===null?'距離 --':distance<1000?`目的地 ${Math.round(distance)} m`:`目的地 ${(distance/1000).toFixed(2)} km`,cx,cy+scale*.30);
+   if(bearing!==null)ctx.font=`500 ${Math.max(10,scale/42)}px ui-monospace,monospace`,ctx.fillText(`方位 ${Math.round(bearing)}°`,cx,cy+scale*.34);
+   ctx.restore();
+ }
+ function distanceBetween(lat1,lon1,lat2,lon2){
+   const rad=v=>v*Math.PI/180,R=6371000,dLat=rad(lat2-lat1),dLon=rad(lon2-lon1);
+   const a=Math.sin(dLat/2)**2+Math.cos(rad(lat1))*Math.cos(rad(lat2))*Math.sin(dLon/2)**2;
+   return 2*R*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+ }
+ function bearingBetween(lat1,lon1,lat2,lon2){
+   const rad=v=>v*Math.PI/180,deg=v=>(v*180/Math.PI+360)%360;
+   const p1=rad(lat1),p2=rad(lat2),dl=rad(lon2-lon1);
+   return deg(Math.atan2(Math.sin(dl)*Math.cos(p2),Math.cos(p1)*Math.sin(p2)-Math.sin(p1)*Math.cos(p2)*Math.cos(dl)));
+ }
+ function updateNavStatus(){
+   const el=document.getElementById('navPickerStatus');if(!el)return;
+   const p=navPosition?`現在地取得済み（精度 約${Math.round(navPosition.accuracy||0)}m）`:'現在地を取得中／未許可';
+   const d=navDestination?`目的地設定済み：${navDestination.lat.toFixed(5)}, ${navDestination.lng.toFixed(5)}`:'地図をタップして目的地を選択';
+   el.textContent=p+'。'+d;
+ }
+ function setNavDestination(latlng){
+   navDestination={lat:latlng.lat,lng:latlng.lng};
+   if(navMap){if(navDestMarker)navDestMarker.setLatLng(latlng);else navDestMarker=L.marker(latlng).addTo(navMap);navDestMarker.bindPopup('目的地').openPopup();}
+   updateNavStatus();drawOverlays();
+ }
+ function startNavLocation(){
+   if(!navigator.geolocation){document.getElementById('navPickerStatus').textContent='このブラウザでは位置情報を利用できません。';return;}
+   if(navWatchId!==null)return;
+   navWatchId=navigator.geolocation.watchPosition(pos=>{
+     navPosition={lat:pos.coords.latitude,lng:pos.coords.longitude,accuracy:pos.coords.accuracy};
+     const ll=[navPosition.lat,navPosition.lng];
+     if(navMap){if(navCurrentMarker)navCurrentMarker.setLatLng(ll);else navCurrentMarker=L.circleMarker(ll,{radius:7,color:'#176bff',fillColor:'#65a5ff',fillOpacity:.9}).addTo(navMap).bindPopup('現在地');}
+     updateNavStatus();drawOverlays();
+   },err=>{document.getElementById('navPickerStatus').textContent='位置情報を取得できません：'+err.message+'。Safariの位置情報許可を確認してください。';navWatchId=null;},{enableHighAccuracy:true,maximumAge:3000,timeout:15000});
+ }
+ function loadNavMap(){
+   if(window.L){initNavMap();return;}
+   if(navMapLoading)return;navMapLoading=true;
+   const css=document.createElement('link');css.rel='stylesheet';css.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';document.head.appendChild(css);
+   const script=document.createElement('script');script.src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';script.onload=()=>{navMapLoading=false;initNavMap();};script.onerror=()=>{navMapLoading=false;document.getElementById('navPickerStatus').textContent='地図ライブラリを読み込めませんでした。通信状態を確認してください。';};document.head.appendChild(script);
+ }
+ function initNavMap(){
+   if(navMap)return;
+   navMap=L.map('navMap').setView([35.6812,139.7671],5);
+   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(navMap);
+   navMap.on('click',e=>setNavDestination(e.latlng));
+   if(navDestination)setNavDestination(navDestination);
+   if(navPosition){const ll=[navPosition.lat,navPosition.lng];navCurrentMarker=L.circleMarker(ll,{radius:7,color:'#176bff',fillColor:'#65a5ff',fillOpacity:.9}).addTo(navMap);}
+   setTimeout(()=>navMap.invalidateSize(),150);
+ }
+ function openNavPicker(){
+   document.getElementById('navPicker').classList.add('open');loadNavMap();startNavLocation();
+   if(navMap)setTimeout(()=>navMap.invalidateSize(),100);
+   updateNavStatus();
+ }
+ function closeNavPicker(){document.getElementById('navPicker').classList.remove('open');}
+ document.getElementById('navOpen').addEventListener('click',openNavPicker);
+ document.getElementById('navClose').addEventListener('click',closeNavPicker);
+ document.getElementById('navLocate').addEventListener('click',()=>{startNavLocation();if(navPosition&&navMap)navMap.setView([navPosition.lat,navPosition.lng],17);});
+ document.getElementById('navClear').addEventListener('click',()=>{navDestination=null;navActive=false;if(navDestMarker&&navMap){navMap.removeLayer(navDestMarker);navDestMarker=null;}updateNavStatus();drawOverlays();});
+ document.getElementById('navDone').addEventListener('click',()=>{if(!navDestination){document.getElementById('navPickerStatus').textContent='先に地図をタップして目的地を選択してください。';return;}navActive=true;closeNavPicker();drawOverlays();});
  function drawAttitudeHud(ctx,w,h){
    const scale=Math.min(w,h),cx=w/2,cy=h/2;
    const green='#78f2c6';
@@ -328,12 +427,13 @@ body.vr .eyeExit{display:block}
      {id:'zoomIn',label:'ZOOM +',sub:'拡大 '+getZoomValue().toFixed(2)+'×'},
      {id:'zoomOut',label:'ZOOM −',sub:'縮小 '+getZoomValue().toFixed(2)+'×'},
      {id:'object',label:detectOn?'OBJECT OFF':'OBJECT ON',sub:'物体認識'},
-     {id:'mode',label:({0:'NORMAL',2:'MONO EDGE',3:'COLOR EDGE'})[Number(analysisMode.value)]||'NORMAL',sub:'映像モード切替'}
+     {id:'mode',label:({0:'NORMAL',2:'MONO EDGE',3:'COLOR EDGE'})[Number(analysisMode.value)]||'NORMAL',sub:'映像モード切替'},
+     {id:'nav',label:navActive?'NAV ON':'NAV SET',sub:'目的地・ナビ'}
    ];
  }
  function getHandMenuLayout(w,h){
-   const panelW=Math.min(w*.96,600),panelH=Math.min(h*.62,360),x=(w-panelW)/2,y=(h-panelH)/2;
-   const gap=Math.max(10,w*.018),cellW=(panelW-gap*3)/2,cellH=(panelH-gap*3)/2;
+   const panelW=Math.min(w*.96,600),panelH=Math.min(h*.82,460),x=(w-panelW)/2,y=(h-panelH)/2;
+   const gap=Math.max(10,w*.018),cellW=(panelW-gap*3)/2,cellH=(panelH-gap*4)/3;
    return {x,y,panelW,panelH,gap,cellW,cellH};
  }
  function drawHandMenu(ctx,w,h){
@@ -376,6 +476,7 @@ body.vr .eyeExit{display:block}
    else if(index===1){stepZoom(-1);}
    else if(index===2){detectButton.click();}
    else if(index===3){const modes=[0,2,3],current=modes.indexOf(Number(analysisMode.value));analysisMode.value=String(modes[(current+1)%modes.length]);edgeThresholdWrap.classList.toggle('hidden',analysisMode.value!=='2'&&analysisMode.value!=='3');}
+   else if(index===4)openNavPicker();
    drawOverlays();
  }
  function processHandGestures(landmarks){
@@ -463,6 +564,7 @@ body.vr .eyeExit{display:block}
      const panelShift=+controls.center.value*w*(i===0?1:-1);
      ctx.save();ctx.translate(-panelShift,0);
      drawAttitudeHud(ctx,w,h);
+     drawNavigationHud(ctx,w,h);
      if(handVisible&&document.body.classList.contains('vr')){if(handMenuVisible)drawHandMenu(ctx,w,h);drawHandPointer(ctx,w,h);}
      if(detectOn&&detections.length&&video.videoWidth){
        ctx.lineWidth=Math.max(2,w/300);ctx.font=`600 ${Math.max(12,w/38)}px -apple-system, sans-serif`;
@@ -512,6 +614,7 @@ body.vr .eyeExit{display:block}
  }
  function stop(){
    stopHandDetection();
+   if(navWatchId!==null&&navigator.geolocation){navigator.geolocation.clearWatch(navWatchId);navWatchId=null;}navPosition=null;navActive=false;
    attitude={pitch:0,roll:0,ready:false};heading={degrees:null,ready:false};renderFrames=0;renderFps=0;renderFpsStart=0;
    cameraSwitchRequest++;pendingLens=null;
    if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;cancelAnimationFrame(raf);video.srcObject=null;detectOn=false;detectionRequested=false;detectionBusy=false;detections=[];drawOverlays();if(worker){worker.postMessage({type:'close'});worker.terminate();worker=null;}
