@@ -249,55 +249,51 @@ body.vr .eyeExit{display:block}
  function drawNavigationHud(ctx,w,h){
    if(!navActive||!navDestination)return;
    const scale=Math.min(w,h),cx=w/2,cy=h*.53;
-   const destinationBearing=navPosition?bearingBetween(navPosition.lat,navPosition.lng,navDestination.lat,navDestination.lng):null;
    const step=navRouteSteps.length?navRouteSteps[Math.min(navCurrentStep,navRouteSteps.length-1)]:null;
    const actionBearing=step&&Number.isFinite(step.bearingAfter)?step.bearingAfter:(step&&step.location&&navPosition?bearingBetween(navPosition.lat,navPosition.lng,step.location[1],step.location[0]):null);
    const walkBearing=navRouteBearing;
-   const destinationDistance=navPosition?distanceBetween(navPosition.lat,navPosition.lng,navDestination.lat,navDestination.lng):null;
    const actionDistance=step&&navPosition?distanceBetween(navPosition.lat,navPosition.lng,step.location[1],step.location[0]):null;
-   const font=Math.max(10,scale/43),arrowSize=scale*.045;
-   const top=cy-scale*.23,sideY=cy-scale*.02;
+   const font=Math.max(10,scale/43),arrowSize=scale*.052;
+   const walkY=cy-scale*.34;
    ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';
-   ctx.fillStyle='#ffe08a';ctx.strokeStyle='#ffe08a';ctx.lineWidth=Math.max(2,scale/180);
-   // Final destination bearing
-   const destRel=relativeBearing(destinationBearing);
-   if(destRel!==null)drawNavArrow(ctx,cx,top, destRel*Math.PI/180,arrowSize,'#ffe08a');
-   ctx.fillStyle='#ffe08a';ctx.font=`600 ${font}px -apple-system,sans-serif`;
-   ctx.fillText('目的地 '+(destinationBearing===null?'--':Math.round(destinationBearing)+'°'),cx,top+scale*.075);
-   if(destinationDistance!==null){ctx.font=`500 ${font*.9}px ui-monospace,monospace`;ctx.fillText(destinationDistance<1000?`残り ${Math.round(destinationDistance)} m`:`残り ${(destinationDistance/1000).toFixed(2)} km`,cx,top+scale*.11);}
-   // Direction along the selected walking route
-   const walkRel=relativeBearing(walkBearing),leftX=cx-scale*.22,rightX=cx+scale*.22;
-   if(walkRel!==null)drawNavArrow(ctx,leftX,sideY,walkRel*Math.PI/180,arrowSize*.82,'#78f2c6');
-   ctx.fillStyle='#78f2c6';ctx.font=`600 ${font*.92}px -apple-system,sans-serif`;
-   ctx.fillText('歩く方向',leftX,sideY+scale*.075);
-   ctx.font=`500 ${font*.85}px ui-monospace,monospace`;
-   ctx.fillText(walkBearing===null?'--':Math.round(walkBearing)+'°',leftX,sideY+scale*.105);
-   // Next maneuver / action direction
+   // 進行ルートの方向は画面中央上部に大きく表示。
+   const walkRel=relativeBearing(walkBearing);
+   if(walkRel!==null)drawNavArrow(ctx,cx,walkY,walkRel*Math.PI/180,arrowSize,'#78f2c6');
+   ctx.fillStyle='#78f2c6';ctx.font=`600 ${font}px -apple-system,sans-serif`;
+   ctx.fillText('歩く方向',cx,walkY+scale*.075);
+   ctx.font=`500 ${font*.9}px ui-monospace,monospace`;
+   ctx.fillText(walkBearing===null?'--':Math.round(walkBearing)+'°',cx,walkY+scale*.105);
+   // 次の曲がり方はオレンジ色のアクション矢印で表示（青い方位矢印は表示しない）。
    const actionRel=relativeBearing(actionBearing);
-   if(actionRel!==null)drawNavArrow(ctx,rightX,sideY,actionRel*Math.PI/180,arrowSize*.82,'#69b7ff');
-   ctx.fillStyle='#69b7ff';ctx.font=`600 ${font*.92}px -apple-system,sans-serif`;
-   ctx.fillText('次の進行方位',rightX,sideY+scale*.075);
-   ctx.font=`500 ${font*.85}px ui-monospace,monospace`;
-   ctx.fillText(actionBearing===null?'--':Math.round(actionBearing)+'°',rightX,sideY+scale*.105);
    // Turn instruction arrow
    const instruction=step?step.instruction:'ルート案内';
    const mod=step?step.modifier:'';
    const turnY=cy+scale*.20,turnX=cx;
    ctx.save();ctx.translate(turnX,turnY);
    ctx.strokeStyle='#ff9f68';ctx.fillStyle='#ff9f68';ctx.lineWidth=Math.max(3,scale*.012);ctx.lineCap='round';ctx.lineJoin='round';
-   const shaft=scale*.055,head=scale*.025;
+   const shaft=scale*.065,head=scale*.027;
+   let tipX=0,tipY=-shaft;
+   ctx.beginPath();
    if(mod==='left'||mod==='slight left'||mod==='sharp left'){
-     ctx.beginPath();ctx.moveTo(shaft*.65,shaft);ctx.lineTo(shaft*.65,-shaft*.15);ctx.quadraticCurveTo(shaft*.65,-shaft*.65,-shaft*.35,-shaft*.65);ctx.stroke();
-     ctx.beginPath();ctx.moveTo(-shaft*.35-head,-shaft*.65);ctx.lineTo(-shaft*.35,-shaft*.65-head);ctx.lineTo(-shaft*.35+head,-shaft*.65);ctx.stroke();
+     tipX=-shaft*.62;tipY=-shaft*.52;
+     ctx.moveTo(0,shaft);ctx.lineTo(0,0);ctx.quadraticCurveTo(0,tipY,tipX,tipY);
    }else if(mod==='right'||mod==='slight right'||mod==='sharp right'){
-     ctx.beginPath();ctx.moveTo(-shaft*.65,shaft);ctx.lineTo(-shaft*.65,-shaft*.15);ctx.quadraticCurveTo(-shaft*.65,-shaft*.65,shaft*.35,-shaft*.65);ctx.stroke();
-     ctx.beginPath();ctx.moveTo(shaft*.35-head,-shaft*.65);ctx.lineTo(shaft*.35,-shaft*.65-head);ctx.lineTo(shaft*.35+head,-shaft*.65);ctx.stroke();
+     tipX=shaft*.62;tipY=-shaft*.52;
+     ctx.moveTo(0,shaft);ctx.lineTo(0,0);ctx.quadraticCurveTo(0,tipY,tipX,tipY);
    }else if(mod==='uturn'){
-     ctx.beginPath();ctx.moveTo(shaft*.5,shaft);ctx.lineTo(shaft*.5,-shaft*.25);ctx.quadraticCurveTo(shaft*.5,-shaft,-shaft*.5,-shaft*.25);ctx.lineTo(-shaft*.5,shaft*.1);ctx.stroke();
-     ctx.beginPath();ctx.moveTo(-shaft*.5-head,shaft*.1);ctx.lineTo(-shaft*.5,shaft*.1+head);ctx.lineTo(-shaft*.5+head,shaft*.1);ctx.stroke();
+     tipX=0;tipY=shaft*.05;
+     ctx.moveTo(0,shaft);ctx.lineTo(0,shaft*.45);ctx.arc(0,-shaft*.05,shaft*.5,Math.PI/2,Math.PI*2.5,false);
    }else{
-     ctx.beginPath();ctx.moveTo(0,shaft);ctx.lineTo(0,-shaft);ctx.stroke();
-     ctx.beginPath();ctx.moveTo(-head,-shaft+head);ctx.lineTo(0,-shaft);ctx.lineTo(head,-shaft+head);ctx.stroke();
+     ctx.moveTo(0,shaft);ctx.lineTo(0,-shaft*.65);
+   }
+   ctx.stroke();
+   const angle=Math.atan2(tipY-(mod==='uturn'?-shaft*.05:tipY),tipX-(mod==='uturn'?0:tipX));
+   if(mod==='left'||mod==='slight left'||mod==='sharp left'){
+     ctx.beginPath();ctx.moveTo(tipX,tipY);ctx.lineTo(tipX+head,tipY-head*.75);ctx.lineTo(tipX+head,tipY+head*.75);ctx.closePath();ctx.fill();
+   }else if(mod==='right'||mod==='slight right'||mod==='sharp right'){
+     ctx.beginPath();ctx.moveTo(tipX,tipY);ctx.lineTo(tipX-head,tipY-head*.75);ctx.lineTo(tipX-head,tipY+head*.75);ctx.closePath();ctx.fill();
+   }else{
+     ctx.beginPath();ctx.moveTo(0,-shaft);ctx.lineTo(-head,-shaft+head*1.4);ctx.lineTo(head,-shaft+head*1.4);ctx.closePath();ctx.fill();
    }
    ctx.restore();
    ctx.fillStyle='#ff9f68';ctx.font=`700 ${Math.max(12,scale/31)}px -apple-system,sans-serif`;
@@ -494,6 +490,16 @@ body.vr .eyeExit{display:block}
        if(cardinalMark)ctx.fillText(cardinal[bearing/45],x,topY+font*2.55);
      }
      ctx.beginPath();ctx.moveTo(cx,topY+font*.75);ctx.lineTo(cx-font*.55,topY+font*1.45);ctx.lineTo(cx+font*.55,topY+font*1.45);ctx.closePath();ctx.stroke();
+     // 目的地マーカーを方位テープ上に重ねる（画面中央が現在の進行方位）。
+     if(navActive&&navDestination&&navPosition){
+       const destBearing=bearingBetween(navPosition.lat,navPosition.lng,navDestination.lat,navDestination.lng);
+       const destRel=((destBearing-hdg+540)%360)-180;
+       if(Math.abs(destRel)<=visibleRange){
+         const mx=cx+destRel*pxPerDegree,my=topY+font*1.05;
+         ctx.fillStyle='#ffe08a';ctx.strokeStyle='#ffe08a';
+         ctx.beginPath();ctx.moveTo(mx,my);ctx.lineTo(mx-font*.72,my+font*1.05);ctx.lineTo(mx+font*.72,my+font*1.05);ctx.closePath();ctx.fill();
+       }
+     }
      ctx.restore();
    }
 
