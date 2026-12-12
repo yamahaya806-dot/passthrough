@@ -308,8 +308,16 @@ body.vr .eyeExit{display:block}
    ctx.beginPath();ctx.moveTo(cx,cy-scale*.035);ctx.lineTo(cx,cy-scale*.012);ctx.stroke();
    ctx.restore();
 
-   ctx.save();ctx.font=`600 ${font}px ui-monospace, monospace`;ctx.fillStyle=attitude.ready?green:'#ffc66d';
+   // Current zoom and estimated effective resolution after digital crop.
+   const zoomValue=getZoomValue();
+   const zoomFactor=renderZoom();
+   const sourceW=video.videoWidth||0,sourceH=video.videoHeight||0;
+   const effectiveW=sourceW?Math.max(1,Math.round(sourceW/zoomFactor)):0;
+   const effectiveH=sourceH?Math.max(1,Math.round(sourceH/zoomFactor)):0;
+   ctx.save();ctx.font=`600 ${font}px ui-monospace, monospace`;ctx.fillStyle=green;
    ctx.textAlign='center';ctx.textBaseline='bottom';
+   ctx.fillText('ZOOM '+zoomValue.toFixed(2)+'× | '+(sourceW?`実効 ${effectiveW}×${effectiveH}`:'解像度 --'),cx,h-pad-font*1.35);
+   ctx.fillStyle=attitude.ready?green:'#ffc66d';
    ctx.fillText((attitude.ready?'IMU OK':'IMU WAIT')+' | '+(detectOn?'OBJECT TRACK':'OBJECT STBY'),cx,h-pad);
    ctx.restore();
  }
