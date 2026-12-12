@@ -77,7 +77,6 @@ body.vr .eyeExit{display:block}
     <label>表示倍率 <output id="zoomOut">1.00</output><input id="zoom" type="range" min="0" max="13" step="1" value="2"></label>
     <label>左右の中心調整 <output id="centerOut">-0.07</output><input id="center" type="range" min="-0.15" max="0.15" step="0.005" value="-0.07"></label>
     <label>明るさ <output id="brightOut">1.00</output><input id="bright" type="range" min="0.5" max="1.8" step="0.05" value="1"></label>
-    <label class="checkLabel"><input id="autoBright" type="checkbox" checked> 暗所自動補正（強め）</label>
     <label>認識FPS上限 <output id="detectFpsOut">5</output> FPS<input id="detectFpsLimit" type="range" min="2" max="10" step="1" value="5"></label>
     <label>映像解析モード<select id="analysisMode"><option value="0">通常</option><option value="2">モノクロ輪郭強調</option><option value="3">カラー輪郭強調</option></select></label>
     <label id="edgeThresholdWrap" class="hidden">エッジ検出しきい値 <output id="edgeThresholdOut">0.18</output><input id="edgeThreshold" type="range" min="0.05" max="0.60" step="0.01" value="0.18"></label>
@@ -112,7 +111,6 @@ body.vr .eyeExit{display:block}
  let navRouteLayer=null,navRouteCoordinates=[],navRouteSteps=[],navRouteDistance=0,navRouteDuration=0,navCurrentStep=0,navRouteLoading=false,navRouteError='';
  let navRouteBearing=null;
  const controls={dist:document.getElementById('dist'),zoom:document.getElementById('zoom'),center:document.getElementById('center'),bright:document.getElementById('bright')};
- const autoBright=document.getElementById('autoBright');
  const outputs={dist:document.getElementById('distOut'),zoom:document.getElementById('zoomOut'),center:document.getElementById('centerOut'),bright:document.getElementById('brightOut')};
  const zoomSteps=[0.5,0.75,1,1.5,2,2.5,3,4,5,6,7,8,9,10];
  function getZoomIndex(){return Math.max(0,Math.min(13,Math.round(Number(controls.zoom.value))));}
@@ -138,7 +136,7 @@ body.vr .eyeExit{display:block}
        const request=++cameraSwitchRequest;pendingLens=target;
        let next=null;
        try{
-         next=await navigator.mediaDevices.getUserMedia({audio:false,video:{deviceId:{exact:deviceId},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}}});
+         next=await navigator.mediaDevices.getUserMedia({audio:false,video:{deviceId:{exact:deviceId},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:60,max:60}}});
          if(request!==cameraSwitchRequest){next.getTracks().forEach(t=>t.stop());continue;}
          const previous=stream;
          video.srcObject=next;
@@ -166,21 +164,14 @@ body.vr .eyeExit{display:block}
  edgeThreshold.addEventListener('input',()=>{edgeThresholdOut.value=Number(edgeThreshold.value).toFixed(2);});
 
  const vertex=`attribute vec2 p; varying vec2 uv; void main(){uv=(p+1.0)*0.5;gl_Position=vec4(p,0.,1.);}`;
- const fragment=`precision mediump float; varying vec2 uv; uniform sampler2D tex; uniform float k; uniform float zoom; uniform float center; uniform float bright; uniform float autoBright; uniform float aspect; uniform float analysisMode; uniform float edgeThreshold; uniform vec2 texelSize;
+ const fragment=`precision mediump float; varying vec2 uv; uniform sampler2D tex; uniform float k; uniform float zoom; uniform float center; uniform float bright; uniform float aspect; uniform float analysisMode; uniform float edgeThreshold; uniform vec2 texelSize;
  float luminance(vec2 p){return dot(texture2D(tex,clamp(p,vec2(0.0),vec2(1.0))).rgb,vec3(0.299,0.587,0.114));}
- vec3 enhanceShadows(vec3 color){
-   float lum=dot(color,vec3(0.299,0.587,0.114));
-   float shadow=1.0-smoothstep(0.06,0.62,lum);
-   float gamma=1.0-0.58*shadow;
-   return pow(max(color,vec3(0.0001)),vec3(gamma));
- }
  void main(){
    vec2 q=uv-0.5;q.x*=aspect;float r2=dot(q,q);q*=1.0+k*r2;q.x/=aspect;q/=zoom;q.x+=center/zoom;vec2 t=q+0.5;
    if(t.x<0.0||t.x>1.0||t.y<0.0||t.y>1.0){gl_FragColor=vec4(0.,0.,0.,1.);}
    else{
      vec3 rgb=texture2D(tex,t).rgb;
-     vec3 adjusted=autoBright>0.5?enhanceShadows(rgb):rgb;
-     if(analysisMode<0.5){gl_FragColor=vec4(clamp(adjusted*bright,0.0,1.0),1.0);}
+     if(analysisMode<0.5){gl_FragColor=vec4(clamp(rgb*bright,0.0,1.0),1.0);}
      else{
        vec2 d=texelSize;
        float tl=luminance(t+vec2(-d.x,-d.y)),tc=luminance(t+vec2(0.0,-d.y)),tr=luminance(t+vec2(d.x,-d.y));
@@ -192,7 +183,7 @@ body.vr .eyeExit{display:block}
        float line=step(edgeThreshold,edge);
        if(analysisMode<2.5){gl_FragColor=vec4(vec3(line),1.0);}
        else{
-         vec3 base=clamp(adjusted*bright,0.0,1.0);
+         vec3 base=clamp(rgb*bright,0.0,1.0);
          vec3 contour=vec3(1.0,0.38,0.06);
          gl_FragColor=vec4(mix(base,contour,line*0.88),1.0);
        }
@@ -212,23 +203,24 @@ body.vr .eyeExit{display:block}
    return {gl,pr,tex};
  }
  function resize(){
-   videoCanvases.forEach((c,i)=>{const d=Math.min(window.devicePixelRatio||1,1.5);const w=Math.max(1,Math.floor(c.clientWidth*d)),h=Math.max(1,Math.floor(c.clientHeight*d));
-     if(c.width!==w||c.height!==h){c.width=w;c.height=h;overlayCanvases[i].width=w;overlayCanvases[i].height=h;}
+   let changed=false;
+   videoCanvases.forEach((c,i)=>{const d=Math.min(window.devicePixelRatio||1,1.0);const w=Math.max(1,Math.floor(c.clientWidth*d)),h=Math.max(1,Math.floor(c.clientHeight*d));
+     if(c.width!==w||c.height!==h){c.width=w;c.height=h;overlayCanvases[i].width=w;overlayCanvases[i].height=h;changed=true;}
      if(gls[i])gls[i].gl.viewport(0,0,w,h);
    });
-   drawOverlays();
+   if(changed)drawOverlays();
  }
  function draw(){
    if(!stream||video.readyState<2){raf=requestAnimationFrame(draw);return;}
    resize();
    handDetectionTick();
    renderFrames++;const fpsNow=performance.now();if(!renderFpsStart)renderFpsStart=fpsNow;if(fpsNow-renderFpsStart>=1000){renderFps=renderFrames*1000/(fpsNow-renderFpsStart);renderFrames=0;renderFpsStart=fpsNow;}
-   const vals={k:+controls.dist.value,zoom:renderZoom(),center:+controls.center.value,bright:+controls.bright.value,autoBright:autoBright.checked?1:0,analysisMode:+analysisMode.value,edgeThreshold:+edgeThreshold.value};
+   const vals={k:+controls.dist.value,zoom:renderZoom(),center:+controls.center.value,bright:+controls.bright.value,analysisMode:+analysisMode.value,edgeThreshold:+edgeThreshold.value};
    gls.forEach(({gl,pr,tex},i)=>{
      gl.useProgram(pr);gl.bindTexture(gl.TEXTURE_2D,tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
      try{gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,video);}catch(e){}
      const set=(n,v)=>gl.uniform1f(gl.getUniformLocation(pr,n),v);
-     set('k',vals.k);set('zoom',vals.zoom);set('center',vals.center*(i===0?1:-1));set('bright',vals.bright);set('autoBright',vals.autoBright);set('aspect',videoCanvases[i].width/videoCanvases[i].height);
+     set('k',vals.k);set('zoom',vals.zoom);set('center',vals.center*(i===0?1:-1));set('bright',vals.bright);set('aspect',videoCanvases[i].width/videoCanvases[i].height);
      set('analysisMode',vals.analysisMode);set('edgeThreshold',vals.edgeThreshold);
      gl.uniform2f(gl.getUniformLocation(pr,'texelSize'),1/Math.max(1,video.videoWidth),1/Math.max(1,video.videoHeight));
      gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
@@ -755,7 +747,7 @@ body.vr .eyeExit{display:block}
  async function start(){
    try{
      if(!navigator.mediaDevices?.getUserMedia)throw Error('カメラAPIが使えません。HTTPSで開いてください。');
-     stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}}});
+     stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:60,max:60}}});
      video.srcObject=stream;await video.play();
      const cameras=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
      const currentTrack=stream.getVideoTracks()[0];mainCameraId=currentTrack?.getSettings?.().deviceId||cameras.find(d=>/背面デュアル広角|back.*wide|wide/i.test(d.label))?.deviceId||null;
