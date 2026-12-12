@@ -283,7 +283,7 @@ body.vr .eyeExit{display:block}
     handWorker.onmessage=e=>{
      const m=e.data||{};
      if(m.type==='ready'){handReady=true;handLastAt=0;}
-     if(m.type==='result'){handVisible=!!m.visible;drawOverlays();}
+     if(m.type==='result'){handBusy=false;handVisible=!!m.visible;drawOverlays();}
      if(m.type==='error'){handVisible=false;handReady=false;console.warn('Hand detection:',m.message);}
     };
     handWorker.onerror=e=>{handVisible=false;handReady=false;console.warn('Hand worker:',e.message);};
