@@ -59,7 +59,9 @@ body.vr .eyeExit{display:block}
     <button id="vr">VR表示</button>
     <button id="motion">モーション許可</button>
     <button id="detect" disabled>物体認識 ON</button>
+    <button id="cameraInfo" disabled>カメラ情報を確認</button>
   </div>
+  <p class="note" id="cameraInfoResult" aria-live="polite">カメラ情報は、カメラを開始してから確認できます。</p>
   <div class="settings">
     <label>レンズ歪み補正 <output id="distOut">0.18</output><input id="dist" type="range" min="0" max="0.45" step="0.01" value="0.18"></label>
     <label>表示倍率 <output id="zoomOut">1.00</output><input id="zoom" type="range" min="0.5" max="3" step="0.01" value="1"></label>
@@ -82,6 +84,8 @@ body.vr .eyeExit{display:block}
  const status=document.getElementById('status'),empty=document.getElementById('empty');
  const sensor=document.getElementById('sensor'),detectStatus=document.getElementById('detectStatus');
  const detectButton=document.getElementById('detect');
+ const cameraInfoButton=document.getElementById('cameraInfo');
+ const cameraInfoResult=document.getElementById('cameraInfoResult');
  let stream=null,raf=0,gls=[],worker=null,detectOn=false,detectionBusy=false,detectionRequested=false;
  let handDetector=null,handScriptLoading=false,handVisible=false,handBusy=false,handLastAt=0,handPointer={x:.5,y:.5,active:false},handPinching=false,handLastAction=0;
  let detections=[],lastDetectAt=0,detectFrames=0,detectFps=0,fpsStart=0,motionHandler=null;
@@ -424,7 +428,7 @@ body.vr .eyeExit{display:block}
      if(!navigator.mediaDevices?.getUserMedia)throw Error('カメラAPIが使えません。HTTPSで開いてください。');
      stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}}});
      video.srcObject=stream;await video.play();gls=videoCanvases.map(setup);empty.classList.add('hidden');
-     document.getElementById('start').disabled=true;document.getElementById('stop').disabled=false;status.textContent='カメラ動作中';detectButton.disabled=false;raf=requestAnimationFrame(draw);
+     document.getElementById('start').disabled=true;document.getElementById('stop').disabled=false;status.textContent='カメラ動作中';detectButton.disabled=false;cameraInfoButton.disabled=false;raf=requestAnimationFrame(draw);
    }catch(e){status.textContent='起動できません';if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}alert('カメラを開始できませんでした。\\n'+e.message+'\\nSafariのカメラ許可とHTTPS接続を確認してください。');}
  }
  function stop(){
@@ -432,11 +436,31 @@ body.vr .eyeExit{display:block}
    attitude={pitch:0,roll:0,ready:false};heading={degrees:null,ready:false};renderFrames=0;renderFps=0;renderFpsStart=0;
    if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;cancelAnimationFrame(raf);video.srcObject=null;detectOn=false;detectionRequested=false;detectionBusy=false;detections=[];drawOverlays();if(worker){worker.postMessage({type:'close'});worker.terminate();worker=null;}
    gls.forEach(x=>{const lose=x.gl.getExtension('WEBGL_lose_context');if(lose)lose.loseContext();});gls=[];
-   document.getElementById('start').disabled=false;document.getElementById('stop').disabled=true;detectButton.disabled=true;detectButton.textContent='物体認識 ON';empty.classList.remove('hidden');status.textContent='停止中';detectStatus.textContent='物体認識 OFF';
+   document.getElementById('start').disabled=false;document.getElementById('stop').disabled=true;detectButton.disabled=true;cameraInfoButton.disabled=true;detectButton.textContent='物体認識 ON';empty.classList.remove('hidden');status.textContent='停止中';detectStatus.textContent='物体認識 OFF';cameraInfoResult.textContent='カメラ情報は、カメラを開始してから確認できます。';
  }
  function enterVr(){document.body.classList.add('vr');document.getElementById('vr').textContent='設定に戻る';startHandDetection();resize();}
  function exitVr(){document.body.classList.remove('vr');document.getElementById('vr').textContent='VR表示';stopHandDetection();drawOverlays();resize();}
  document.getElementById('start').addEventListener('click',start);
+ cameraInfoButton.addEventListener('click',async()=>{
+   cameraInfoButton.disabled=true;cameraInfoResult.textContent='カメラ情報を取得中…';
+   try{
+     if(!stream)throw Error('先にカメラを開始してください。');
+     const devices=await navigator.mediaDevices.enumerateDevices();
+     const cameras=devices.filter(d=>d.kind==='videoinput');
+     const track=stream.getVideoTracks()[0];
+     const settings=track?.getSettings?.()||{};
+     const caps=track?.getCapabilities?.()||{};
+     const lines=['現在使用中：'+(track?.label||'名称非公開'),
+       '向き：'+(settings.facingMode||'取得できません'),
+       '解像度：'+(settings.width||'?')+' × '+(settings.height||'?'),
+       'Safariが公開するカメラ数：'+cameras.length,
+       ...cameras.map((d,i)=>`${i+1}. ${d.label||'カメラ名非公開'}`),
+       'ズーム機能API：'+(caps.zoom?'あり（倍率 '+caps.zoom.min+'～'+caps.zoom.max+'）':'なし'),
+       '注意：カメラ一覧に超広角が別項目として表示されない場合、Safariから超広角を直接指定できるとは限りません。'];
+     cameraInfoResult.textContent=lines.join('｜');
+   }catch(e){cameraInfoResult.textContent='確認できませんでした：'+e.message;}
+   finally{cameraInfoButton.disabled=!stream;}
+ });
  document.getElementById('stop').addEventListener('click',stop);
  document.getElementById('vr').addEventListener('click',()=>document.body.classList.contains('vr')?exitVr():enterVr());
  document.getElementById('exitVrLeft').addEventListener('click',exitVr);
