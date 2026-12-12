@@ -83,7 +83,7 @@ body.vr .eyeExit{display:block}
  const sensor=document.getElementById('sensor'),detectStatus=document.getElementById('detectStatus');
  const detectButton=document.getElementById('detect');
  let stream=null,raf=0,gls=[],worker=null,detectOn=false,detectionBusy=false,detectionRequested=false;
- let handWorker=null,handVisible=false,handBusy=false,handLastAt=0,handReady=false;
+ let handDetector=null,handScriptLoading=false,handVisible=false,handBusy=false,handLastAt=0;
  let detections=[],lastDetectAt=0,detectFrames=0,detectFps=0,fpsStart=0,motionHandler=null;
  let attitude={pitch:0,roll:0,ready:false},heading={degrees:null,ready:false},renderFrames=0,renderFps=0,renderFpsStart=0;
  const controls={dist:document.getElementById('dist'),zoom:document.getElementById('zoom'),center:document.getElementById('center'),bright:document.getElementById('bright')};
@@ -276,29 +276,55 @@ body.vr .eyeExit{display:block}
    ctx.fillStyle='#edf3fa';ctx.font=`${Math.max(10,w/42)}px -apple-system,sans-serif`;
    ctx.fillText('手を認識中',w/2,y+panelH*.68);ctx.restore();
  }
+ function isOpenPalm(landmarks){
+   if(!landmarks||landmarks.length<21)return false;
+   // 指先が各関節より手首から遠い指が3本以上なら、開いた手のひらとして扱う。
+   const wrist=landmarks[0];
+   const pairs=[[8,6],[12,10],[16,14],[20,18]];
+   let extended=0;
+   for(const [tip,joint] of pairs){
+     const a=landmarks[tip],b=landmarks[joint];
+     const tipDistance=Math.hypot(a.x-wrist.x,a.y-wrist.y);
+     const jointDistance=Math.hypot(b.x-wrist.x,b.y-wrist.y);
+     if(tipDistance>jointDistance*1.12)extended++;
+   }
+   return extended>=3;
+ }
  function startHandDetection(){
-   if(handWorker||!stream)return;
-   try{
-    handWorker=new Worker(new URL('./hand-worker.js',location.href));
-    handWorker.onmessage=e=>{
-     const m=e.data||{};
-     if(m.type==='ready'){handReady=true;handLastAt=0;}
-     if(m.type==='result'){handBusy=false;handVisible=!!m.visible;drawOverlays();}
-     if(m.type==='error'){handVisible=false;handReady=false;console.warn('Hand detection:',m.message);}
-    };
-    handWorker.onerror=e=>{handVisible=false;handReady=false;console.warn('Hand worker:',e.message);};
-    handWorker.postMessage({type:'init'});
-   }catch(e){console.warn('Hand worker unavailable:',e);}
+   if(handDetector||handScriptLoading||!stream)return;
+   handScriptLoading=true;
+   const script=document.createElement('script');
+   script.src='https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js';
+   script.crossOrigin='anonymous';
+   script.onload=async()=>{
+     try{
+       if(typeof Hands==='undefined')throw Error('MediaPipe Handsを読み込めませんでした');
+       const detector=new Hands({locateFile:file=>'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/'+file});
+       detector.setOptions({maxNumHands:1,modelComplexity:0,minDetectionConfidence:.5,minTrackingConfidence:.5});
+       detector.onResults(results=>{
+         const hands=results.multiHandLandmarks||[];
+         handVisible=hands.some(isOpenPalm);
+         drawOverlays();
+       });
+       await detector.initialize();
+       handDetector=detector;handLastAt=0;
+     }catch(e){console.warn('Palm detection:',e);}
+     finally{handScriptLoading=false;}
+   };
+   script.onerror=()=>{handScriptLoading=false;console.warn('MediaPipe Handsの読み込みに失敗しました');};
+   document.head.appendChild(script);
  }
  async function handDetectionTick(){
-   if(!document.body.classList.contains('vr')||!handReady||!handWorker||handBusy||video.readyState<2)return;
+   if(!document.body.classList.contains('vr')||!handDetector||handBusy||video.readyState<2)return;
    const now=performance.now();if(now-handLastAt<250)return;handLastAt=now;handBusy=true;
-   try{const bitmap=await createImageBitmap(video);handWorker.postMessage({type:'frame',bitmap,timestamp:now},[bitmap]);}
-   catch(e){handBusy=false;console.warn(e);}
+   try{await handDetector.send({image:video});}
+   catch(e){console.warn('Palm detection frame:',e);}
+   finally{handBusy=false;}
  }
  function stopHandDetection(){
-   if(handWorker){try{handWorker.postMessage({type:'close'});handWorker.terminate();}catch(e){}}
-   handWorker=null;handReady=false;handBusy=false;handVisible=false;handLastAt=0;
+   if(handDetector){try{handDetector.close();}catch(e){}}
+   handDetector=null;handBusy=false;handVisible=false;handLastAt=0;handScriptLoading=false;
+   drawOverlays();
  }
  function drawOverlays(){
    overlayCanvases.forEach((canvas,i)=>{
